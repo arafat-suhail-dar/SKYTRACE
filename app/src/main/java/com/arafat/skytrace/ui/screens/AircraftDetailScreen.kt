@@ -309,17 +309,18 @@ fun AircraftDetailScreen(
                                     zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
                                     controller.setZoom(7.2)
                                     controller.setCenter(GeoPoint(ac.latitude!!, ac.longitude!!))
+                                    val currentTrack = trackPoints
                                     val overlay = AircraftMapOverlay(
                                         density = density,
                                         onAircraftClick = {},
                                         onClusterClick = { _, _ -> },
                                         onAirportClick = {}
                                     ).apply {
-                                        aircraft = listOf(ac)
-                                        selectedIcao24 = ac.icao24
-                                        showAirports = false
-                                        enableClustering = false
-                                        trackPoints = trackPoints
+                                        this.aircraft = listOf(ac)
+                                        this.selectedIcao24 = ac.icao24
+                                        this.showAirports = false
+                                        this.enableClustering = false
+                                        this.trackPoints = currentTrack
                                     }
                                     overlays.add(overlay)
                                     miniMapRef = this
