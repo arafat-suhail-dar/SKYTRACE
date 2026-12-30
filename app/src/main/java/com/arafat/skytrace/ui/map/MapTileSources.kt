@@ -9,33 +9,44 @@ import org.osmdroid.util.MapTileIndex
 
 object MapTileSources {
 
-    val CARTO_DARK: ITileSource = XYTileSource(
-        "CartoDarkMatter",
+    /**
+     * Esri World Dark Gray Base — free, no API key required, crisp aviation dark basemap.
+     * ArcGIS tile servers expect /{z}/{y}/{x} order.
+     */
+    val ESRI_DARK_GRAY: ITileSource = object : OnlineTileSourceBase(
+        "EsriWorldDarkGrayBase",
         0,
-        19,
+        16,
         256,
-        ".png",
-        arrayOf(
-            "https://a.basemaps.cartocdn.com/dark_all/",
-            "https://b.basemaps.cartocdn.com/dark_all/",
-            "https://c.basemaps.cartocdn.com/dark_all/"
-        ),
-        "© OpenStreetMap contributors © CARTO"
-    )
+        "",
+        arrayOf("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/")
+    ) {
+        override fun getTileURLString(pMapTileIndex: Long): String {
+            return baseUrl +
+                MapTileIndex.getZoom(pMapTileIndex) + "/" +
+                MapTileIndex.getY(pMapTileIndex) + "/" +
+                MapTileIndex.getX(pMapTileIndex)
+        }
+    }
 
-    val CARTO_LIGHT: ITileSource = XYTileSource(
-        "CartoPositron",
+    /**
+     * Esri World Light Gray Base — free, no API key required, clean minimal light basemap.
+     */
+    val ESRI_LIGHT_GRAY: ITileSource = object : OnlineTileSourceBase(
+        "EsriWorldLightGrayBase",
         0,
-        19,
+        16,
         256,
-        ".png",
-        arrayOf(
-            "https://a.basemaps.cartocdn.com/light_all/",
-            "https://b.basemaps.cartocdn.com/light_all/",
-            "https://c.basemaps.cartocdn.com/light_all/"
-        ),
-        "© OpenStreetMap contributors © CARTO"
-    )
+        "",
+        arrayOf("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/")
+    ) {
+        override fun getTileURLString(pMapTileIndex: Long): String {
+            return baseUrl +
+                MapTileIndex.getZoom(pMapTileIndex) + "/" +
+                MapTileIndex.getY(pMapTileIndex) + "/" +
+                MapTileIndex.getX(pMapTileIndex)
+        }
+    }
 
     val ESRI_SATELLITE: ITileSource = object : OnlineTileSourceBase(
         "EsriWorldImagery",
@@ -68,8 +79,8 @@ object MapTileSources {
     )
 
     fun forLayer(layer: MapLayer): ITileSource = when (layer) {
-        MapLayer.DARK_RADAR -> CARTO_DARK
-        MapLayer.LIGHT_CANVAS -> CARTO_LIGHT
+        MapLayer.DARK_RADAR -> ESRI_DARK_GRAY
+        MapLayer.LIGHT_CANVAS -> ESRI_LIGHT_GRAY
         MapLayer.STANDARD_OSM -> TileSourceFactory.MAPNIK
         MapLayer.TERRAIN -> OPEN_TOPO
         MapLayer.SATELLITE -> ESRI_SATELLITE

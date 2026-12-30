@@ -552,37 +552,38 @@ fun VerticalRateBadge(verticalRateMs: Double?, altitudeUnit: AltitudeUnit) {
 @Composable
 fun AircraftCompassDial(
     headingDeg: Double?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    primaryColor: Color = SkyBlueLight,
+    ringColor: Color = SkyBlueLight.copy(alpha = 0.35f),
+    textColor: Color = PureWhite,
+    mutedTextColor: Color = PureWhite.copy(alpha = 0.72f)
 ) {
-    val primary = MaterialTheme.colorScheme.secondary
-    val ring = MaterialTheme.colorScheme.outline
-    val textColor = MaterialTheme.colorScheme.onSurface
-    Box(modifier = modifier.size(124.dp), contentAlignment = Alignment.Center) {
+    Box(modifier = modifier.size(128.dp), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
-            val radius = size.minDimension / 2f - 6f
-            drawCircle(color = ring.copy(alpha = 0.45f), radius = radius, center = center, style = Stroke(2.dp.toPx()))
+            val radius = size.minDimension / 2f - 4.dp.toPx()
+            drawCircle(color = ringColor, radius = radius, center = center, style = Stroke(1.8.dp.toPx()))
             for (deg in 0 until 360 step 15) {
                 val rad = Math.toRadians(deg.toDouble() - 90.0)
-                val inner = if (deg % 90 == 0) radius - 12.dp.toPx() else if (deg % 45 == 0) radius - 8.dp.toPx() else radius - 5.dp.toPx()
+                val inner = if (deg % 90 == 0) radius - 10.dp.toPx() else if (deg % 45 == 0) radius - 7.dp.toPx() else radius - 4.dp.toPx()
                 val start = Offset(center.x + (inner * cos(rad)).toFloat(), center.y + (inner * sin(rad)).toFloat())
                 val end = Offset(center.x + (radius * cos(rad)).toFloat(), center.y + (radius * sin(rad)).toFloat())
                 drawLine(
-                    color = if (deg == 0) primary else ring,
+                    color = if (deg == 0) primaryColor else ringColor,
                     start = start,
                     end = end,
-                    strokeWidth = if (deg % 90 == 0) 2.5.dp.toPx() else 1.dp.toPx()
+                    strokeWidth = if (deg % 90 == 0) 2.2.dp.toPx() else 1.dp.toPx()
                 )
             }
             if (headingDeg != null && headingDeg.isFinite()) {
                 rotate(degrees = headingDeg.toFloat(), pivot = center) {
                     val path = Path().apply {
-                        moveTo(center.x, center.y - radius + 14.dp.toPx())
-                        lineTo(center.x - 6.dp.toPx(), center.y - radius + 28.dp.toPx())
-                        lineTo(center.x + 6.dp.toPx(), center.y - radius + 28.dp.toPx())
+                        moveTo(center.x, center.y - radius + 7.dp.toPx())
+                        lineTo(center.x - 5.5.dp.toPx(), center.y - radius + 17.dp.toPx())
+                        lineTo(center.x + 5.5.dp.toPx(), center.y - radius + 17.dp.toPx())
                         close()
                     }
-                    drawPath(path = path, color = primary)
+                    drawPath(path = path, color = primaryColor)
                 }
             }
         }
@@ -590,22 +591,23 @@ fun AircraftCompassDial(
             Icon(
                 imageVector = Icons.Rounded.AirplanemodeActive,
                 contentDescription = null,
-                tint = if (headingDeg != null) primary else ring,
+                tint = if (headingDeg != null) primaryColor else ringColor,
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(26.dp)
                     .rotate((headingDeg ?: 0.0).toFloat())
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = headingDeg?.let { "${it.toInt()}°" } ?: "N/A",
                 style = MaterialTheme.typography.titleMedium,
                 color = textColor,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.ExtraBold
             )
             Text(
                 text = "HDG",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = mutedTextColor,
+                fontWeight = FontWeight.SemiBold
             )
         }
     }

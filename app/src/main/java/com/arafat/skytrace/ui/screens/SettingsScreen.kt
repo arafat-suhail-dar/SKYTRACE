@@ -470,7 +470,7 @@ fun SettingsScreen(viewModel: MainViewModel) {
                         "Data Sources & Attribution:\n" +
                         "• Live aircraft positions: OpenSky Network (opensky-network.org)\n" +
                         "• Airports & runways: OurAirports public-domain dataset\n" +
-                        "• Map tiles & geocoding: OpenStreetMap, CARTO, OpenTopoMap & Esri\n" +
+                        "• Map tiles & geocoding: Esri Canvas & World Imagery, OpenStreetMap, OpenTopoMap\n" +
                         "• Airport photos & summaries: Wikimedia / Wikipedia REST API\n\n" +
                         "No fabricated aircraft positions or statistics are ever displayed.",
                     style = MaterialTheme.typography.bodySmall

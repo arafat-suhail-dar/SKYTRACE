@@ -253,14 +253,15 @@ class AircraftMapOverlay(
             if (zoom >= 7.6 || isSelected) {
                 val text = ac.displayCallsign
                 val tw = labelPaint.measureText(text)
+                val topOffset = if (isSelected) 19f * density else 13f * density
                 val rect = RectF(
-                    hit.x - tw / 2f - 4f * density,
-                    hit.y + 13f * density,
-                    hit.x + tw / 2f + 4f * density,
-                    hit.y + 25f * density
+                    hit.x - tw / 2f - 4.5f * density,
+                    hit.y + topOffset,
+                    hit.x + tw / 2f + 4.5f * density,
+                    hit.y + topOffset + 13f * density
                 )
                 canvas.drawRoundRect(rect, 4f * density, 4f * density, labelBgPaint)
-                canvas.drawText(text, hit.x - tw / 2f, hit.y + 22f * density, labelPaint)
+                canvas.drawText(text, hit.x - tw / 2f, hit.y + topOffset + 9.5f * density, labelPaint)
             }
         }
         lastAircraftHits = sortedHits

@@ -177,7 +177,7 @@ data class AircraftFilter(
 
 enum class MapLayer(val label: String, val subtitle: String) {
     DARK_RADAR("Dark Radar", "High-contrast night aviation base"),
-    LIGHT_CANVAS("Light Canvas", "Clean CartoDB Positron minimal map"),
+    LIGHT_CANVAS("Light Canvas", "Clean Esri Light Gray minimal map"),
     STANDARD_OSM("Standard", "OpenStreetMap street & geography"),
     TERRAIN("Terrain", "Topographic elevation contours"),
     SATELLITE("Satellite", "Esri World Imagery aerial view")
