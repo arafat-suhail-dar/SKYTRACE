@@ -1,0 +1,73 @@
+name: Android CI & Release
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build SKYTRACE Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: wrapper
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug --stacktrace --no-daemon
+
+      - name: Rename APK for clarity
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/SKYTRACE-debug.apk
+          ls -lh app/build/outputs/apk/debug/
+
+      - name: Upload Debug APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SKYTRACE-debug-apk
+          path: app/build/outputs/apk/debug/SKYTRACE-debug.apk
+          if-no-files-found: error
+
+      - name: Publish GitHub Release on version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: SKYTRACE ${{ github.ref_name }}
+          generate_release_notes: true
+          body: |
+            ## ✈️ SKYTRACE ${{ github.ref_name }} — *The World Above, Live.*
+
+            Download **SKYTRACE-debug.apk** below to install on Android 8.0+ (API 26+).
+
+            ### Highlights
+            - Real-time aircraft tracking powered by **OpenSky Network** (no fabricated aircraft positions)
+            - Full-screen interactive world map (**osmdroid**) with clustering, 5 layers, filters & geo search
+            - **OurAirports** public-domain airport explorer with **1,171 airports**, **1,947 runways**, and live **Wikipedia** photos
+            - Aviation statistics computed directly from retrieved OpenSky state vectors
+            - Local **Room** favourites, search history & optional **WorkManager** status alerts
+            - Light, Dark & System themes, configurable aviation units & optional OpenSky OAuth2 credentials
+          files: app/build/outputs/apk/debug/SKYTRACE-debug.apk

@@ -1,0 +1,946 @@
+package com.arafat.skytrace.ui.screens
+
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AirplanemodeActive
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.LocalAirport
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Terrain
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.arafat.skytrace.data.model.AircraftState
+import com.arafat.skytrace.data.model.AircraftTrackPoint
+import com.arafat.skytrace.data.model.Airport
+import com.arafat.skytrace.data.model.BoundingBox
+import com.arafat.skytrace.data.model.GeoSearchResult
+import com.arafat.skytrace.data.model.MapLayer
+import com.arafat.skytrace.ui.MainViewModel
+import com.arafat.skytrace.ui.components.LiveStatusPill
+import com.arafat.skytrace.ui.components.TelemetryCell
+import com.arafat.skytrace.ui.components.VerticalRateBadge
+import com.arafat.skytrace.ui.map.AircraftMapOverlay
+import com.arafat.skytrace.ui.map.MapTileSources
+import com.arafat.skytrace.ui.theme.DeepNavy
+import com.arafat.skytrace.ui.theme.DelayedAmber
+import com.arafat.skytrace.ui.theme.LiveEmerald
+import com.arafat.skytrace.ui.theme.NavyPrimary
+import com.arafat.skytrace.ui.theme.OfflineCoral
+import com.arafat.skytrace.ui.theme.PureWhite
+import com.arafat.skytrace.ui.theme.SkyBlue
+import com.arafat.skytrace.ui.theme.SkyBlueLight
+import com.arafat.skytrace.util.LocationHelper
+import com.arafat.skytrace.util.UnitFormatter
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.osmdroid.events.MapListener
+import org.osmdroid.events.ScrollEvent
+import org.osmdroid.events.ZoomEvent
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.CustomZoomButtonsController
+import org.osmdroid.views.MapView
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun LiveMapScreen(
+    viewModel: MainViewModel,
+    onOpenAircraftDetail: (String) -> Unit,
+    onOpenAirportDetail: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current.density
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+
+    val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
+    val prefs by viewModel.preferences.collectAsStateWithLifecycle()
+    val mapLayer by viewModel.mapLayer.collectAsStateWithLifecycle()
+    val filter by viewModel.aircraftFilter.collectAsStateWithLifecycle()
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
+    val favAircraft by viewModel.favouriteAircraft.collectAsStateWithLifecycle()
+    val focusTarget by viewModel.mapFocusTarget.collectAsStateWithLifecycle()
+    val deviceLoc by viewModel.deviceLocation.collectAsStateWithLifecycle()
+
+    val favIcaoSet = remember(favAircraft) { favAircraft.map { it.icao24.lowercase() }.toSet() }
+    val filteredAircraft = remember(snapshot.aircraft, filter) {
+        snapshot.aircraft.filter { it.hasPosition && filter.matches(it) }
+    }
+
+    var mapViewRef by remember { mutableStateOf<MapView?>(null) }
+    var visibleAirports by remember { mutableStateOf<List<Airport>>(emptyList()) }
+    var selectedAircraft by remember { mutableStateOf<AircraftState?>(null) }
+    var selectedTrack by remember { mutableStateOf<List<AircraftTrackPoint>>(emptyList()) }
+    var trackStatusMessage by remember { mutableStateOf<String?>(null) }
+    var isLoadingTrack by remember { mutableStateOf(false) }
+
+    var showLayersSheet by remember { mutableStateOf(false) }
+    var showFiltersSheet by remember { mutableStateOf(false) }
+
+    var searchQuery by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<GeoSearchResult>>(emptyList()) }
+    var isSearchingGeo by remember { mutableStateOf(false) }
+
+    val locationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { granted ->
+        if (granted.values.any { it }) {
+            scope.launch {
+                val loc = LocationHelper.getCurrentLocation(context)
+                viewModel.updateDeviceLocation()
+                if (loc != null) {
+                    mapViewRef?.controller?.animateTo(GeoPoint(loc.latitude, loc.longitude), 8.2, 800L)
+                    viewModel.refreshAircraft(
+                        boundingBox = BoundingBox.around(loc.latitude, loc.longitude, 7.0, 9.0),
+                        scopeLabel = "Around you (${"%.1f".format(loc.latitude)}°, ${"%.1f".format(loc.longitude)}°)"
+                    )
+                }
+            }
+        }
+    }
+
+    // Keep selectedAircraft telemetry fresh when snapshot updates
+    LaunchedEffect(snapshot.aircraft) {
+        val sel = selectedAircraft ?: return@LaunchedEffect
+        val updated = snapshot.aircraft.firstOrNull { it.icao24.equals(sel.icao24, ignoreCase = true) }
+        if (updated != null) {
+            selectedAircraft = updated
+        }
+    }
+
+    // Debounced geographic search
+    LaunchedEffect(searchQuery) {
+        val q = searchQuery.trim()
+        if (q.length < 2) {
+            searchResults = emptyList()
+            return@LaunchedEffect
+        }
+        delay(350)
+        isSearchingGeo = true
+        searchResults = viewModel.searchGeoLocations(q)
+        isSearchingGeo = false
+    }
+
+    // Overlay instance
+    val aircraftOverlay = remember {
+        AircraftMapOverlay(
+            density = density,
+            onAircraftClick = { ac ->
+                selectedAircraft = ac
+                selectedTrack = emptyList()
+                trackStatusMessage = null
+            },
+            onClusterClick = { center, targetZoom ->
+                mapViewRef?.controller?.animateTo(center, targetZoom, 500L)
+            },
+            onAirportClick = { ap ->
+                onOpenAirportDetail(ap.icao)
+            }
+        )
+    }
+
+    // Handle external focus targets (from AircraftDetail / AirportDetail / Search)
+    LaunchedEffect(focusTarget, mapViewRef) {
+        val target = focusTarget ?: return@LaunchedEffect
+        val map = mapViewRef ?: return@LaunchedEffect
+        map.controller.animateTo(GeoPoint(target.latitude, target.longitude), target.zoom, 700L)
+        if (!target.selectedIcao24.isNullOrBlank()) {
+            selectedAircraft = snapshot.aircraft.firstOrNull {
+                it.icao24.equals(target.selectedIcao24, ignoreCase = true)
+            }
+        }
+        viewModel.clearMapFocusTarget()
+    }
+
+    // Sync overlay data & invalidate map
+    LaunchedEffect(filteredAircraft, visibleAirports, selectedTrack, selectedAircraft, filter, mapLayer) {
+        aircraftOverlay.aircraft = filteredAircraft
+        aircraftOverlay.airports = visibleAirports
+        aircraftOverlay.trackPoints = selectedTrack
+        aircraftOverlay.selectedIcao24 = selectedAircraft?.icao24
+        aircraftOverlay.showAirports = filter.showAirportsLayer
+        aircraftOverlay.enableClustering = filter.enableClustering
+        aircraftOverlay.isDarkBase = mapLayer == MapLayer.DARK_RADAR || mapLayer == MapLayer.SATELLITE
+        mapViewRef?.setTileSource(MapTileSources.forLayer(mapLayer))
+        mapViewRef?.invalidate()
+    }
+
+    DisposableEffect(lifecycleOwner, mapViewRef) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> mapViewRef?.onResume()
+                Lifecycle.Event.ON_PAUSE -> mapViewRef?.onPause()
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            mapViewRef?.onDetach()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                MapView(ctx).apply {
+                    setTileSource(MapTileSources.forLayer(mapLayer))
+                    setMultiTouchControls(true)
+                    zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
+                    minZoomLevel = 2.5
+                    maxZoomLevel = 16.0
+                    val initLat = deviceLoc?.latitude ?: 28.55
+                    val initLon = deviceLoc?.longitude ?: 72.0
+                    controller.setZoom(if (deviceLoc != null) 7.0 else 4.6)
+                    controller.setCenter(GeoPoint(initLat, initLon))
+                    overlays.add(aircraftOverlay)
+
+                    val reportBounds = {
+                        val bb = boundingBox
+                        val safeBox = BoundingBox(
+                            minLat = bb.latSouth.coerceIn(-85.0, 85.0),
+                            minLon = bb.lonWest.coerceIn(-180.0, 180.0),
+                            maxLat = bb.latNorth.coerceIn(-85.0, 85.0),
+                            maxLon = bb.lonEast.coerceIn(-180.0, 180.0)
+                        )
+                        viewModel.onMapBoundsChanged(safeBox)
+                        scope.launch {
+                            visibleAirports = viewModel.getAirportsInBounds(safeBox)
+                        }
+                    }
+
+                    addMapListener(object : MapListener {
+                        override fun onScroll(event: ScrollEvent?): Boolean {
+                            reportBounds()
+                            return false
+                        }
+
+                        override fun onZoom(event: ZoomEvent?): Boolean {
+                            reportBounds()
+                            return false
+                        }
+                    })
+                    post { reportBounds() }
+                    mapViewRef = this
+                }
+            }
+        )
+
+        // Top Search & Status Overlay
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 40.dp, start = 12.dp, end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = DeepNavy.copy(alpha = 0.90f),
+                border = BorderStroke(1.dp, SkyBlue.copy(alpha = 0.28f)),
+                shadowElevation = 6.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = SkyBlueLight,
+                        modifier = Modifier.padding(start = 10.dp)
+                    )
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = {
+                            Text(
+                                "Search city, country, airport (DEL, LHR)...",
+                                color = PureWhite.copy(alpha = 0.55f),
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                            unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                            focusedTextColor = PureWhite,
+                            unfocusedTextColor = PureWhite,
+                            cursorColor = SkyBlueLight
+                        )
+                    )
+                    if (isSearchingGeo) {
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .padding(end = 10.dp)
+                                .size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = SkyBlueLight
+                        )
+                    } else if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = {
+                            searchQuery = ""
+                            searchResults = emptyList()
+                        }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = PureWhite.copy(alpha = 0.8f))
+                        }
+                    }
+                }
+            }
+
+            // Search results dropdown
+            AnimatedVisibility(visible = searchResults.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = DeepNavy.copy(alpha = 0.95f),
+                    border = BorderStroke(1.dp, SkyBlue.copy(alpha = 0.25f))
+                ) {
+                    LazyColumn(modifier = Modifier.height((searchResults.size * 58).coerceAtMost(240).dp)) {
+                        items(searchResults) { item ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        mapViewRef?.controller?.animateTo(
+                                            GeoPoint(item.latitude, item.longitude),
+                                            item.zoomLevel,
+                                            700L
+                                        )
+                                        val bbox = BoundingBox.around(item.latitude, item.longitude, 5.5, 7.5)
+                                        viewModel.refreshAircraft(bbox, "Around ${item.title}")
+                                        searchQuery = ""
+                                        searchResults = emptyList()
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (item.isAirport) Icons.Rounded.LocalAirport else Icons.Rounded.Public,
+                                    contentDescription = null,
+                                    tint = if (item.isAirport) DelayedAmber else SkyBlueLight,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = PureWhite,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = item.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = PureWhite.copy(alpha = 0.65f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = PureWhite.copy(alpha = 0.08f))
+                        }
+                    }
+                }
+            }
+
+            // Live status strip + count + filter badge
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LiveStatusPill(status = snapshot.status)
+                Surface(
+                    color = DeepNavy.copy(alpha = 0.85f),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.14f))
+                ) {
+                    Text(
+                        text = "${filteredAircraft.size} aircraft · ${UnitFormatter.formatRelativeTime(snapshot.fetchedAtMs.takeIf { it > 0 })}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PureWhite,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+                if (snapshot.rateLimitRemaining != null) {
+                    Surface(
+                        color = DeepNavy.copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, SkyBlue.copy(alpha = 0.3f))
+                    ) {
+                        Text(
+                            text = "${snapshot.rateLimitRemaining} cr",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SkyBlueLight,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Right-side Map Controls Rail
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 12.dp, bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            MapControlButton(
+                icon = Icons.Rounded.Layers,
+                contentDescription = "Map layers",
+                onClick = { showLayersSheet = true }
+            )
+            MapControlButton(
+                icon = Icons.Rounded.FilterList,
+                contentDescription = "Filters",
+                badgeCount = filter.activeCount,
+                onClick = { showFiltersSheet = true }
+            )
+            MapControlButton(
+                icon = Icons.Rounded.MyLocation,
+                contentDescription = "Current location",
+                onClick = {
+                    if (!LocationHelper.hasLocationPermission(context)) {
+                        locationLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    } else {
+                        scope.launch {
+                            val loc = LocationHelper.getCurrentLocation(context)
+                            if (loc != null) {
+                                mapViewRef?.controller?.animateTo(
+                                    GeoPoint(loc.latitude, loc.longitude),
+                                    8.2,
+                                    700L
+                                )
+                                viewModel.refreshAircraft(
+                                    BoundingBox.around(loc.latitude, loc.longitude, 7.0, 9.0),
+                                    "Around you"
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+            MapControlButton(
+                icon = Icons.Rounded.Refresh,
+                contentDescription = "Refresh viewport",
+                isLoading = isRefreshing,
+                onClick = {
+                    val map = mapViewRef
+                    if (map != null) {
+                        val bb = map.boundingBox
+                        val safe = BoundingBox(
+                            bb.latSouth.coerceIn(-85.0, 85.0),
+                            bb.lonWest.coerceIn(-180.0, 180.0),
+                            bb.latNorth.coerceIn(-85.0, 85.0),
+                            bb.lonEast.coerceIn(-180.0, 180.0)
+                        )
+                        if (safe.areaSqDeg > 9000.0) {
+                            viewModel.refreshGlobalSnapshot()
+                        } else {
+                            viewModel.refreshAircraft(safe, "Current map area")
+                        }
+                    } else {
+                        viewModel.refreshAircraft()
+                    }
+                }
+            )
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = DeepNavy.copy(alpha = 0.88f),
+                border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.14f))
+            ) {
+                Column {
+                    IconButton(
+                        onClick = { mapViewRef?.controller?.zoomIn() },
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Zoom in", tint = PureWhite)
+                    }
+                    HorizontalDivider(modifier = Modifier.width(28.dp), color = PureWhite.copy(alpha = 0.12f))
+                    IconButton(
+                        onClick = { mapViewRef?.controller?.zoomOut() },
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        Icon(Icons.Rounded.Remove, contentDescription = "Zoom out", tint = PureWhite)
+                    }
+                }
+            }
+        }
+
+        // Bottom-left compact scope & legend pill
+        Surface(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 12.dp, bottom = 18.dp)
+                .clickable { viewModel.refreshGlobalSnapshot() },
+            shape = RoundedCornerShape(14.dp),
+            color = DeepNavy.copy(alpha = 0.88f),
+            border = BorderStroke(1.dp, SkyBlue.copy(alpha = 0.25f))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Rounded.Public, contentDescription = null, tint = SkyBlueLight, modifier = Modifier.size(16.dp))
+                Column {
+                    Text(
+                        text = if (snapshot.isGlobalScope) "Global" else "Regional · Tap for Global",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PureWhite,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (snapshot.fetchedAtMs > 0) UnitFormatter.formatShortTime(snapshot.fetchedAtMs) else "Not loaded",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PureWhite.copy(alpha = 0.65f)
+                    )
+                }
+            }
+        }
+    }
+
+    // Selected Aircraft Bottom Sheet Preview
+    selectedAircraft?.let { ac ->
+        val isFav = ac.icao24.lowercase() in favIcaoSet
+        ModalBottomSheet(
+            onDismissRequest = {
+                selectedAircraft = null
+                selectedTrack = emptyList()
+                trackStatusMessage = null
+            },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = ac.displayCallsign,
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Surface(
+                                color = if (ac.onGround) DelayedAmber.copy(alpha = 0.16f) else LiveEmerald.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = if (ac.onGround) "GROUND" else "AIRBORNE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (ac.onGround) DelayedAmber else LiveEmerald,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "ICAO24: ${ac.icao24.uppercase()} · ${ac.originCountry}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    IconButton(onClick = { viewModel.toggleFavouriteAircraft(ac) }) {
+                        Icon(
+                            imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = "Save favourite",
+                            tint = if (isFav) OfflineCoral else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TelemetryCell(
+                        label = "Altitude",
+                        value = if (ac.onGround) "On Ground" else UnitFormatter.formatAltitude(ac.effectiveAltitudeM, prefs.altitudeUnit),
+                        subValue = UnitFormatter.formatFlightLevel(ac.effectiveAltitudeM),
+                        icon = Icons.Rounded.Terrain,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TelemetryCell(
+                        label = "Ground Speed",
+                        value = UnitFormatter.formatSpeed(ac.velocityMs, prefs.speedUnit),
+                        subValue = UnitFormatter.formatHeading(ac.trueTrackDeg),
+                        icon = Icons.Rounded.Speed,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    VerticalRateBadge(ac.verticalRateMs, prefs.altitudeUnit)
+                    Text(
+                        text = "Contact: ${UnitFormatter.formatRelativeTime(ac.lastContact * 1000L)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                if (!trackStatusMessage.isNullOrBlank()) {
+                    Text(
+                        text = trackStatusMessage!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                isLoadingTrack = true
+                                trackStatusMessage = null
+                                val res = viewModel.container.aircraftRepository.fetchTrack(ac.icao24)
+                                res.onSuccess { pts ->
+                                    selectedTrack = pts
+                                    trackStatusMessage = if (pts.isEmpty()) "No track waypoints returned." else "Showing ${pts.size} track waypoints."
+                                }.onFailure { err ->
+                                    trackStatusMessage = err.message ?: "Live track unavailable."
+                                }
+                                isLoadingTrack = false
+                            }
+                        },
+                        enabled = !isLoadingTrack,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        if (isLoadingTrack) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Rounded.Route, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Track")
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            val id = ac.icao24
+                            selectedAircraft = null
+                            onOpenAircraftDetail(id)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = PureWhite),
+                        modifier = Modifier.weight(1.3f)
+                    ) {
+                        Icon(Icons.Rounded.AirplanemodeActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Full Details")
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+            }
+        }
+    }
+
+    // Map Layers Sheet
+    if (showLayersSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showLayersSheet = false },
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Map Layers", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                MapLayer.entries.forEach { layer ->
+                    val selected = layer == mapLayer
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                viewModel.setMapLayer(layer)
+                                showLayersSheet = false
+                            },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) SkyBlue else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text(layer.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(layer.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (selected) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(SkyBlue)
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+            }
+        }
+    }
+
+    // Aircraft Filters Sheet
+    if (showFiltersSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showFiltersSheet = false },
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Aircraft Filters", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = { viewModel.resetFilters() }) {
+                        Text("Reset All")
+                    }
+                }
+
+                Text("Flight Status", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !filter.airborneOnly && !filter.groundOnly,
+                        onClick = { viewModel.updateFilter { it.copy(airborneOnly = false, groundOnly = false) } },
+                        label = { Text("All") }
+                    )
+                    FilterChip(
+                        selected = filter.airborneOnly,
+                        onClick = { viewModel.updateFilter { it.copy(airborneOnly = !it.airborneOnly, groundOnly = false) } },
+                        label = { Text("Airborne Only") }
+                    )
+                    FilterChip(
+                        selected = filter.groundOnly,
+                        onClick = { viewModel.updateFilter { it.copy(groundOnly = !it.groundOnly, airborneOnly = false) } },
+                        label = { Text("On Ground Only") }
+                    )
+                }
+
+                Text("Altitude Band", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = filter.minAltitudeM == null && filter.maxAltitudeM == null,
+                        onClick = { viewModel.updateFilter { it.copy(minAltitudeM = null, maxAltitudeM = null) } },
+                        label = { Text("Any") }
+                    )
+                    FilterChip(
+                        selected = filter.maxAltitudeM == 3048.0,
+                        onClick = { viewModel.updateFilter { it.copy(minAltitudeM = 0.0, maxAltitudeM = 3048.0) } },
+                        label = { Text("< 10k ft") }
+                    )
+                    FilterChip(
+                        selected = filter.minAltitudeM == 3048.0 && filter.maxAltitudeM == 9144.0,
+                        onClick = { viewModel.updateFilter { it.copy(minAltitudeM = 3048.0, maxAltitudeM = 9144.0) } },
+                        label = { Text("10k–30k ft") }
+                    )
+                    FilterChip(
+                        selected = filter.minAltitudeM == 9144.0,
+                        onClick = { viewModel.updateFilter { it.copy(minAltitudeM = 9144.0, maxAltitudeM = null) } },
+                        label = { Text("30k+ ft") }
+                    )
+                }
+
+                OutlinedTextField(
+                    value = filter.queryText,
+                    onValueChange = { v -> viewModel.updateFilter { it.copy(queryText = v) } },
+                    label = { Text("Callsign, ICAO24, or Country") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Cluster markers when zoomed out", style = MaterialTheme.typography.bodyMedium)
+                    Switch(
+                        checked = filter.enableClustering,
+                        onCheckedChange = { c -> viewModel.updateFilter { it.copy(enableClustering = c) } }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Show OurAirports beacons", style = MaterialTheme.typography.bodyMedium)
+                    Switch(
+                        checked = filter.showAirportsLayer,
+                        onCheckedChange = { c -> viewModel.updateFilter { it.copy(showAirportsLayer = c) } }
+                    )
+                }
+
+                Button(
+                    onClick = { showFiltersSheet = false },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Apply (${filteredAircraft.size} visible)")
+                }
+                Spacer(Modifier.height(14.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun MapControlButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    badgeCount: Int = 0,
+    isLoading: Boolean = false,
+    onClick: () -> Unit
+) {
+    Box {
+        Surface(
+            modifier = Modifier
+                .size(44.dp)
+                .clickable(enabled = !isLoading, onClick = onClick),
+            shape = RoundedCornerShape(14.dp),
+            color = DeepNavy.copy(alpha = 0.88f),
+            border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.14f)),
+            shadowElevation = 4.dp
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = SkyBlueLight
+                    )
+                } else {
+                    Icon(icon, contentDescription = contentDescription, tint = PureWhite, modifier = Modifier.size(21.dp))
+                }
+            }
+        }
+        if (badgeCount > 0) {
+            Surface(
+                modifier = Modifier.align(Alignment.TopEnd),
+                shape = CircleShape,
+                color = SkyBlue
+            ) {
+                Text(
+                    text = badgeCount.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = DeepNavy,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                )
+            }
+        }
+    }
+}

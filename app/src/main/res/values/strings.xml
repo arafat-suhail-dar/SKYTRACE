@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SKYTRACE</string>
+    <string name="app_tagline">The World Above, Live.</string>
+    <string name="notification_channel_name">Flight &amp; Aircraft Updates</string>
+    <string name="notification_channel_description">Notifications for your tracked favourite aircraft and airspace updates.</string>
+</resources>

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Sky-blue radar sweep arc -->
+    <path
+        android:pathData="M34,39 A25,25 0 0,1 74,39"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:strokeColor="#FF38BDF8"
+        android:fillColor="@android:color/transparent" />
+    <path
+        android:pathData="M27,32 A35,35 0 0,1 81,32"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round"
+        android:strokeColor="#880EA5E9"
+        android:fillColor="@android:color/transparent" />
+    <!-- Contrail behind aircraft -->
+    <path
+        android:pathData="M34,76 L49,61"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeColor="#9938BDF8" />
+    <path
+        android:pathData="M42,80 L53,69"
+        android:strokeWidth="1.4"
+        android:strokeLineCap="round"
+        android:strokeColor="#5538BDF8" />
+    <!-- Sleek jet silhouette angled NE (45°) -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="45">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M54,30 C55.6,30 56.8,31.5 56.8,34 L56.8,48 L75,58.5 C76.1,59.2 76.2,60.8 75.1,61.6 L73.2,62.4 L56.8,56.2 L56.8,67.5 L62.8,71.8 L62.8,74.8 L54,72.2 L45.2,74.8 L45.2,71.8 L51.2,67.5 L51.2,56.2 L34.8,62.4 L32.9,61.6 C31.8,60.8 31.9,59.2 33,58.5 L51.2,48 L51.2,34 C51.2,31.5 52.4,30 54,30 Z" />
+    </group>
+    <!-- Signal beacon dot -->
+    <path
+        android:fillColor="#FF38BDF8"
+        android:pathData="M73,35m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0" />
+</vector>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="navy_deep">#FF071426</color>
+    <color name="navy_primary">#FF0B1F3A</color>
+    <color name="navy_surface">#FF132B4C</color>
+    <color name="sky_blue">#FF0EA5E9</color>
+    <color name="sky_blue_light">#FF38BDF8</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="ic_launcher_background">#FF071426</color>
+</resources>
