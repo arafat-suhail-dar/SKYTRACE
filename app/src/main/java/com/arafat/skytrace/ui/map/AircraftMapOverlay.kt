@@ -214,6 +214,102 @@ class AircraftMapOverlay(
         close()
     }
 
+    private val quadJetPath = Path().apply {
+        val s = density
+        moveTo(0f, -14.2f * s)
+        lineTo(2.3f * s, -5.2f * s)
+        lineTo(13.2f * s, 2.0f * s)
+        lineTo(13.2f * s, 4.8f * s)
+        lineTo(2.3f * s, 1.8f * s)
+        lineTo(2.1f * s, 8.0f * s)
+        lineTo(6.0f * s, 10.6f * s)
+        lineTo(6.0f * s, 12.2f * s)
+        lineTo(0f, 10.4f * s)
+        lineTo(-6.0f * s, 12.2f * s)
+        lineTo(-6.0f * s, 10.6f * s)
+        lineTo(-2.1f * s, 8.0f * s)
+        lineTo(-2.3f * s, 1.8f * s)
+        lineTo(-13.2f * s, 4.8f * s)
+        lineTo(-13.2f * s, 2.0f * s)
+        lineTo(-2.3f * s, -5.2f * s)
+        close()
+        // 4 engine pods
+        addRect(RectF(-6.2f * s, -2.5f * s, -4.7f * s, 0.8f * s), Path.Direction.CW)
+        addRect(RectF(-10.0f * s, -0.3f * s, -8.6f * s, 2.6f * s), Path.Direction.CW)
+        addRect(RectF(4.7f * s, -2.5f * s, 6.2f * s, 0.8f * s), Path.Direction.CW)
+        addRect(RectF(8.6f * s, -0.3f * s, 10.0f * s, 2.6f * s), Path.Direction.CW)
+    }
+
+    private val militaryPath = Path().apply {
+        val s = density
+        moveTo(0f, -12.5f * s)
+        lineTo(1.8f * s, -3.5f * s)
+        lineTo(9.8f * s, 5.2f * s)
+        lineTo(9.8f * s, 7.2f * s)
+        lineTo(1.9f * s, 5.6f * s)
+        lineTo(1.8f * s, 8.4f * s)
+        lineTo(4.5f * s, 10.4f * s)
+        lineTo(4.5f * s, 11.6f * s)
+        lineTo(0f, 10.4f * s)
+        lineTo(-4.5f * s, 11.6f * s)
+        lineTo(-4.5f * s, 10.4f * s)
+        lineTo(-1.8f * s, 8.4f * s)
+        lineTo(-1.9f * s, 5.6f * s)
+        lineTo(-9.8f * s, 7.2f * s)
+        lineTo(-9.8f * s, 5.2f * s)
+        lineTo(-1.8f * s, -3.5f * s)
+        close()
+    }
+
+    private val gliderPath = Path().apply {
+        val s = density
+        moveTo(0f, -8.5f * s)
+        lineTo(0.8f * s, -2.0f * s)
+        lineTo(13.5f * s, -2.0f * s)
+        lineTo(13.5f * s, -0.6f * s)
+        lineTo(0.8f * s, -0.6f * s)
+        lineTo(0.7f * s, 8.0f * s)
+        lineTo(3.2f * s, 8.0f * s)
+        lineTo(3.2f * s, 9.2f * s)
+        lineTo(-3.2f * s, 9.2f * s)
+        lineTo(-3.2f * s, 8.0f * s)
+        lineTo(-0.7f * s, 8.0f * s)
+        lineTo(-0.8f * s, -0.6f * s)
+        lineTo(-13.5f * s, -0.6f * s)
+        lineTo(-13.5f * s, -2.0f * s)
+        lineTo(-0.8f * s, -2.0f * s)
+        close()
+    }
+
+    private val dronePath = Path().apply {
+        val s = density
+        moveTo(0f, -7.0f * s)
+        lineTo(1.2f * s, -1.8f * s)
+        lineTo(11.5f * s, -1.8f * s)
+        lineTo(11.5f * s, 0.2f * s)
+        lineTo(1.2f * s, 0.2f * s)
+        lineTo(1.1f * s, 6.2f * s)
+        lineTo(4.6f * s, 9.2f * s)
+        lineTo(3.6f * s, 10.2f * s)
+        lineTo(0f, 7.6f * s)
+        lineTo(-3.6f * s, 10.2f * s)
+        lineTo(-4.6f * s, 9.2f * s)
+        lineTo(-1.1f * s, 6.2f * s)
+        lineTo(-1.2f * s, 0.2f * s)
+        lineTo(-11.5f * s, 0.2f * s)
+        lineTo(-11.5f * s, -1.8f * s)
+        lineTo(-1.2f * s, -1.8f * s)
+        close()
+    }
+
+    private val quadJetCodes = setOf(
+        "A388", "B741", "B742", "B743", "B744", "B748", "B74F", "B74S", "B74R",
+        "A342", "A343", "A345", "A346", "IL96", "IL86", "A124", "A400", "C17", "IL76", "B703"
+    )
+    private val militaryCodes = setOf(
+        "F16", "F15", "F18", "F22", "F35", "EUFI", "RFAL", "SU27", "SU30", "SU35", "MG29", "MIR2", "TEJA", "M346"
+    )
+
     private data class RenderedAircraft(val state: AircraftState, val x: Float, val y: Float)
     private data class RenderedCluster(val center: GeoPoint, val x: Float, val y: Float, val count: Int)
     private data class RenderedAirport(val airport: Airport, val x: Float, val y: Float)
@@ -383,11 +479,16 @@ class AircraftMapOverlay(
             }
 
             planePaint.color = markerColorInt(ac)
-            val silhouette = when (category) {
-                AircraftCategory.WIDEBODY, AircraftCategory.CARGO -> widebodyPath
-                AircraftCategory.REGIONAL, AircraftCategory.LIGHT_GA -> propPath
-                AircraftCategory.HELICOPTER -> heliPath
-                AircraftCategory.BUSINESS -> bizjetPath
+            val typeCode = meta?.icaoTypeCode?.trim()?.uppercase().orEmpty()
+            val silhouette = when {
+                typeCode in quadJetCodes -> quadJetPath
+                typeCode in militaryCodes || ac.category == 7 -> militaryPath
+                ac.category == 9 -> gliderPath
+                ac.category == 14 -> dronePath
+                category == AircraftCategory.WIDEBODY || category == AircraftCategory.CARGO -> widebodyPath
+                category == AircraftCategory.REGIONAL || category == AircraftCategory.LIGHT_GA -> propPath
+                category == AircraftCategory.HELICOPTER -> heliPath
+                category == AircraftCategory.BUSINESS -> bizjetPath
                 else -> narrowbodyPath
             }
 

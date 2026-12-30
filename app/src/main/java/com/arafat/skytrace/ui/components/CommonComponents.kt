@@ -359,11 +359,17 @@ fun AircraftRowCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.AirplanemodeActive,
-                    contentDescription = null,
+                    painter = androidx.compose.ui.res.painterResource(
+                        id = AircraftIcons.drawableFor(
+                            category = category,
+                            icaoTypeCode = metadata?.icaoTypeCode,
+                            openSkyCategory = aircraft.category
+                        )
+                    ),
+                    contentDescription = category.label,
                     tint = accent,
                     modifier = Modifier
-                        .size(22.dp)
+                        .size(24.dp)
                         .rotate((aircraft.trueTrackDeg ?: 0.0).toFloat())
                 )
             }
@@ -591,6 +597,7 @@ fun VerticalRateBadge(verticalRateMs: Double?, altitudeUnit: AltitudeUnit) {
 fun AircraftCompassDial(
     headingDeg: Double?,
     modifier: Modifier = Modifier,
+    @androidx.annotation.DrawableRes iconRes: Int? = null,
     primaryColor: Color = SkyBlueLight,
     ringColor: Color = SkyBlueLight.copy(alpha = 0.35f),
     textColor: Color = PureWhite,
@@ -626,14 +633,25 @@ fun AircraftCompassDial(
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-                imageVector = Icons.Rounded.AirplanemodeActive,
-                contentDescription = null,
-                tint = if (headingDeg != null) primaryColor else ringColor,
-                modifier = Modifier
-                    .size(26.dp)
-                    .rotate((headingDeg ?: 0.0).toFloat())
-            )
+            if (iconRes != null) {
+                Icon(
+                    painter = androidx.compose.ui.res.painterResource(id = iconRes),
+                    contentDescription = null,
+                    tint = if (headingDeg != null) primaryColor else ringColor,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .rotate((headingDeg ?: 0.0).toFloat())
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.AirplanemodeActive,
+                    contentDescription = null,
+                    tint = if (headingDeg != null) primaryColor else ringColor,
+                    modifier = Modifier
+                        .size(26.dp)
+                        .rotate((headingDeg ?: 0.0).toFloat())
+                )
+            }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = headingDeg?.let { "${it.toInt()}°" } ?: "N/A",

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Quad-Jet Heavy (A380 / B747 / A340) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,1.2C13.0,1.2 13.7,2.4 13.7,4.1V8.4L23,13.8V15.7L13.7,12.9V18.1L17.2,20.4V21.9L12,20.4L6.8,21.9V20.4L10.3,18.1V12.9L1,15.7V13.8L10.3,8.4V4.1C10.3,2.4 11.0,1.2 12,1.2Z" />
+    <!-- Four engine nacelles -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M7.7,9.0h1.1v2.6h-1.1zM4.7,10.7h1.0v2.2h-1.0zM15.2,9.0h1.1v2.6h-1.1zM18.3,10.7h1.0v2.2h-1.0z" />
+</vector>

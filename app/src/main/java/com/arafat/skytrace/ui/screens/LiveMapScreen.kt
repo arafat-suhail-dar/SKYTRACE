@@ -545,13 +545,28 @@ fun LiveMapScreen(
                         border = BorderStroke(1.dp, if (active) SkyBlue else hudBorder),
                         shadowElevation = 2.dp
                     ) {
-                        Text(
-                            text = cat.shortLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (active) DeepNavy else hudFg,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            if (cat != AircraftCategory.ALL && cat != AircraftCategory.OTHER) {
+                                Icon(
+                                    painter = androidx.compose.ui.res.painterResource(
+                                        id = com.arafat.skytrace.ui.components.AircraftIcons.drawableFor(cat)
+                                    ),
+                                    contentDescription = null,
+                                    tint = if (active) DeepNavy else com.arafat.skytrace.ui.components.AircraftIcons.accentFor(cat),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                            Text(
+                                text = cat.shortLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (active) DeepNavy else hudFg,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
                     }
                 }
             }

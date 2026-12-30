@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Cargo / Freighter Heavy (B777F / B747F / C-17) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,1.6C13.2,1.6 13.9,2.8 13.9,4.3V8.6L22.6,12.2V14.4L13.9,13.0V18.2L17.4,20.0V21.8L12,20.6L6.6,21.8V20.0L10.1,18.2V13.0L1.4,14.4V12.2L10.1,8.6V4.3C10.1,2.8 10.8,1.6 12,1.6Z" />
+    <!-- Cargo nose door chevron accent -->
+    <path
+        android:fillColor="#FF071426"
+        android:pathData="M10.9,5.3h2.2v1.1h-2.2z" />
+</vector>

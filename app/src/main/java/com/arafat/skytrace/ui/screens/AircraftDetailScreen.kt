@@ -542,7 +542,14 @@ fun AircraftDetailScreen(
                             )
                             VerticalRateBadge(ac.verticalRateMs, prefs.altitudeUnit)
                         }
-                        AircraftCompassDial(headingDeg = ac.trueTrackDeg)
+                        AircraftCompassDial(
+                            headingDeg = ac.trueTrackDeg,
+                            iconRes = com.arafat.skytrace.ui.components.AircraftIcons.drawableFor(
+                                category = effectiveCat,
+                                icaoTypeCode = meta?.icaoTypeCode,
+                                openSkyCategory = ac.category
+                            )
+                        )
                     }
                 }
             }

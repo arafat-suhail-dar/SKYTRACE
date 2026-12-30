@@ -270,7 +270,21 @@ fun ExploreScreen(
                                 androidx.compose.material3.FilterChip(
                                     selected = selectedCategory == cat,
                                     onClick = { selectedCategory = cat },
-                                    label = { Text(cat.shortLabel) }
+                                    label = { Text(cat.shortLabel) },
+                                    leadingIcon = if (cat != com.arafat.skytrace.data.model.AircraftCategory.ALL &&
+                                        cat != com.arafat.skytrace.data.model.AircraftCategory.OTHER
+                                    ) {
+                                        {
+                                            Icon(
+                                                painter = androidx.compose.ui.res.painterResource(
+                                                    id = com.arafat.skytrace.ui.components.AircraftIcons.drawableFor(cat)
+                                                ),
+                                                contentDescription = null,
+                                                tint = com.arafat.skytrace.ui.components.AircraftIcons.accentFor(cat),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    } else null
                                 )
                             }
                         }

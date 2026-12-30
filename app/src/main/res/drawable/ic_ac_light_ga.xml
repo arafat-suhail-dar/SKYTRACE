@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Light General Aviation Single-Prop (Cessna 172 / PC-12 / Cirrus) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M9.6,2.2H14.4V3.1H12.5V4.4C13.0,4.8 13.1,5.7 13.1,6.8V8.8H21.6V11.0H13.0L12.7,18.2L15.6,19.4V20.9L12,20.2L8.4,20.9V19.4L11.3,18.2L11.0,11.0H2.4V8.8H10.9V6.8C10.9,5.7 11.0,4.8 11.5,4.4V3.1H9.6V2.2Z" />
+</vector>

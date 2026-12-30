@@ -438,9 +438,11 @@ fun HomeScreen(
                                     ?: com.arafat.skytrace.data.model.AircraftClassifier.classify(m?.icaoTypeCode, m?.model, m?.operatorName, ac.category)
                                 eff == cat
                             }
+                            val accent = com.arafat.skytrace.ui.components.AircraftIcons.accentFor(cat)
+                            val iconRes = com.arafat.skytrace.ui.components.AircraftIcons.drawableFor(cat)
                             Card(
                                 modifier = Modifier
-                                    .width(156.dp)
+                                    .width(164.dp)
                                     .clickable {
                                         viewModel.updateFilter { it.copy(category = cat) }
                                         onOpenLiveMap()
@@ -451,13 +453,35 @@ fun HomeScreen(
                             ) {
                                 Column(
                                     modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(accent.copy(alpha = 0.14f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                painter = androidx.compose.ui.res.painterResource(id = iconRes),
+                                                contentDescription = cat.label,
+                                                tint = accent,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = count.toString(),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = accent
+                                        )
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
                                             text = cat.shortLabel,
                                             style = MaterialTheme.typography.titleSmall,
@@ -465,19 +489,13 @@ fun HomeScreen(
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = count.toString(),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = SkyBlue
+                                            text = cat.examples,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    Text(
-                                        text = cat.examples,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
                                 }
                             }
                         }
