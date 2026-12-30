@@ -315,6 +315,7 @@ fun AircraftRowCard(
     aircraft: AircraftState,
     altitudeUnit: AltitudeUnit,
     speedUnit: SpeedUnit,
+    metadata: com.arafat.skytrace.data.model.AircraftMetadata? = null,
     distanceKm: Double? = null,
     distanceUnit: DistanceUnit = DistanceUnit.NAUTICAL_MILES,
     isFavourite: Boolean = false,
@@ -323,6 +324,17 @@ fun AircraftRowCard(
     modifier: Modifier = Modifier
 ) {
     val accent = altitudeColor(aircraft)
+    val modelLabel = metadata?.displayModel
+    val airlineOrCountry = metadata?.operatorName?.takeIf { it.isNotBlank() } ?: aircraft.originCountry
+    val regOrIcao = metadata?.registration?.takeIf { it.isNotBlank() } ?: aircraft.icao24.uppercase()
+    val category = metadata?.category?.takeIf { it != com.arafat.skytrace.data.model.AircraftCategory.OTHER }
+        ?: com.arafat.skytrace.data.model.AircraftClassifier.classify(
+            metadata?.icaoTypeCode,
+            metadata?.model,
+            metadata?.operatorName,
+            aircraft.category
+        )
+
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -358,7 +370,7 @@ fun AircraftRowCard(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         text = aircraft.displayCallsign,
@@ -368,44 +380,70 @@ fun AircraftRowCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Surface(
-                        color = if (aircraft.onGround) DelayedAmberBg else LiveEmeraldBg,
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
+                    if (!metadata?.icaoTypeCode.isNullOrBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = metadata!!.icaoTypeCode!!,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                            )
+                        }
+                    } else {
+                        Surface(
+                            color = if (aircraft.onGround) DelayedAmberBg else LiveEmeraldBg,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = if (aircraft.onGround) "GND" else "LIVE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (aircraft.onGround) DelayedAmber else LiveEmerald,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    if (category != com.arafat.skytrace.data.model.AircraftCategory.OTHER) {
                         Text(
-                            text = if (aircraft.onGround) "GROUND" else "AIRBORNE",
+                            text = category.shortLabel,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (aircraft.onGround) DelayedAmber else LiveEmerald,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            color = MaterialTheme.colorScheme.secondary,
+                            maxLines = 1
                         )
                     }
                 }
                 Text(
-                    text = "${aircraft.icao24.uppercase()} · ${aircraft.originCountry}",
+                    text = if (!modelLabel.isNullOrBlank()) {
+                        "$modelLabel · $airlineOrCountry"
+                    } else {
+                        "$regOrIcao · $airlineOrCountry"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontFamily = FontFamily.Monospace,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = if (aircraft.onGround) "On ground" else UnitFormatter.formatAltitude(aircraft.effectiveAltitudeM, altitudeUnit),
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontFamily = FontFamily.Monospace
                     )
-                    Text(
-                        text = "•",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Text(text = "•", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         text = UnitFormatter.formatSpeed(aircraft.velocityMs, speedUnit),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontFamily = FontFamily.Monospace
                     )
                     if (distanceKm != null) {
                         Text(text = "•", color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -30,6 +30,13 @@ class AppContainer(context: Context) {
         aircraftDao = database.aircraftDao(),
         preferencesManager = preferencesManager
     )
+    val aircraftMetadataRepository: com.arafat.skytrace.data.repository.AircraftMetadataRepository =
+        com.arafat.skytrace.data.repository.AircraftMetadataRepository(
+            metadataDao = database.aircraftMetadataDao(),
+            adsbDbApi = NetworkModule.adsbDbApi,
+            hexDbApi = NetworkModule.hexDbApi,
+            planespottersApi = NetworkModule.planespottersApi
+        )
     val airportRepository: AirportRepository = AirportRepository(
         context = context,
         airportDao = database.airportDao(),
@@ -52,10 +59,14 @@ class SkytraceApp : Application() {
         super.onCreate()
         // Configure osmdroid tile cache & user agent
         Configuration.getInstance().apply {
+            load(this@SkytraceApp, getSharedPreferences("osmdroid_prefs", MODE_PRIVATE))
             userAgentValue = NetworkModule.USER_AGENT
             osmdroidBasePath = File(cacheDir, "osmdroid").apply { mkdirs() }
             osmdroidTileCache = File(cacheDir, "osmdroid/tiles").apply { mkdirs() }
             expirationOverrideDuration = 1000L * 60 * 60 * 24 * 7
+            tileDownloadThreads = 4.toShort()
+            tileFileSystemThreads = 4.toShort()
+            tileDownloadMaxQueueSize = 40.toShort()
         }
 
         FlightNotificationHelper.createChannel(this)

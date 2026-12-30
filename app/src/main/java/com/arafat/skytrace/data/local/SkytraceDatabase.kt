@@ -12,9 +12,10 @@ import androidx.room.RoomDatabase
         FavouriteAirportEntity::class,
         SearchHistoryEntity::class,
         AirportEntity::class,
-        RunwayEntity::class
+        RunwayEntity::class,
+        AircraftMetadataEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class SkytraceDatabase : RoomDatabase() {
@@ -22,6 +23,7 @@ abstract class SkytraceDatabase : RoomDatabase() {
     abstract fun airportDao(): AirportDao
     abstract fun favouritesDao(): FavouritesDao
     abstract fun searchHistoryDao(): SearchHistoryDao
+    abstract fun aircraftMetadataDao(): AircraftMetadataDao
 
     companion object {
         @Volatile

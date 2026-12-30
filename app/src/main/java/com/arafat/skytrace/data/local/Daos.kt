@@ -194,3 +194,18 @@ interface SearchHistoryDao {
     @Query("DELETE FROM search_history WHERE id = :id")
     suspend fun deleteById(id: Long)
 }
+
+@Dao
+interface AircraftMetadataDao {
+    @Query("SELECT * FROM aircraft_metadata")
+    fun observeAll(): Flow<List<AircraftMetadataEntity>>
+
+    @Query("SELECT * FROM aircraft_metadata")
+    suspend fun getAll(): List<AircraftMetadataEntity>
+
+    @Query("SELECT * FROM aircraft_metadata WHERE LOWER(icao24) = LOWER(:icao24) LIMIT 1")
+    suspend fun getByIcao24(icao24: String): AircraftMetadataEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: AircraftMetadataEntity)
+}

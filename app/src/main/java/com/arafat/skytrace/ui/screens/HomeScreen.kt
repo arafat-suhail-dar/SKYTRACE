@@ -95,6 +95,7 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
+    val metadataMap by viewModel.metadataMap.collectAsStateWithLifecycle()
     val stats by viewModel.stats.collectAsStateWithLifecycle()
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
@@ -116,7 +117,7 @@ fun HomeScreen(
 
     val favIcaoSet = remember(favAircraft) { favAircraft.map { it.icao24.lowercase() }.toSet() }
     val nearbyAircraft = remember(snapshot.aircraft, deviceLoc) {
-        viewModel.getNearbyAircraft(limit = 5)
+        viewModel.getNearbyAircraft(limit = 6)
     }
 
     PullToRefreshBox(
@@ -402,12 +403,83 @@ fun HomeScreen(
                                 aircraft = ac,
                                 altitudeUnit = prefs.altitudeUnit,
                                 speedUnit = prefs.speedUnit,
+                                metadata = metadataMap[ac.icao24.lowercase()],
                                 distanceKm = distKm,
                                 distanceUnit = prefs.distanceUnit,
                                 isFavourite = ac.icao24.lowercase() in favIcaoSet,
                                 onToggleFavourite = { viewModel.toggleFavouriteAircraft(ac) },
                                 onClick = { onOpenAircraftDetail(ac.icao24) }
                             )
+                        }
+                    }
+                }
+            }
+
+            // Browse by Aircraft Category (Widebody, Narrowbody, Cargo, Regional, Bizjet, Helicopter)
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionHeader(
+                        title = "Aircraft Categories",
+                        subtitle = "Filter live traffic by airframe class",
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        val cats = com.arafat.skytrace.data.model.AircraftCategory.entries.filter {
+                            it != com.arafat.skytrace.data.model.AircraftCategory.ALL &&
+                                it != com.arafat.skytrace.data.model.AircraftCategory.OTHER
+                        }
+                        items(cats, key = { it.name }) { cat ->
+                            val count = snapshot.aircraft.count { ac ->
+                                val m = metadataMap[ac.icao24.lowercase()]
+                                val eff = m?.category?.takeIf { it != com.arafat.skytrace.data.model.AircraftCategory.OTHER }
+                                    ?: com.arafat.skytrace.data.model.AircraftClassifier.classify(m?.icaoTypeCode, m?.model, m?.operatorName, ac.category)
+                                eff == cat
+                            }
+                            Card(
+                                modifier = Modifier
+                                    .width(156.dp)
+                                    .clickable {
+                                        viewModel.updateFilter { it.copy(category = cat) }
+                                        onOpenLiveMap()
+                                    },
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = cat.shortLabel,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = count.toString(),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = SkyBlue
+                                        )
+                                    }
+                                    Text(
+                                        text = cat.examples,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
                 }

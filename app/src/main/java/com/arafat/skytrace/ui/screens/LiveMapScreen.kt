@@ -1,6 +1,7 @@
 package com.arafat.skytrace.ui.screens
 
 import android.Manifest
+import android.graphics.Color as AndroidColor
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,6 +73,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
@@ -81,6 +89,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import com.arafat.skytrace.data.model.AircraftCategory
+import com.arafat.skytrace.data.model.AircraftClassifier
+import com.arafat.skytrace.data.model.AircraftRouteInfo
 import com.arafat.skytrace.data.model.AircraftState
 import com.arafat.skytrace.data.model.AircraftTrackPoint
 import com.arafat.skytrace.data.model.Airport
@@ -125,6 +137,7 @@ fun LiveMapScreen(
     val scope = rememberCoroutineScope()
 
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
+    val metadataMap by viewModel.metadataMap.collectAsStateWithLifecycle()
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val mapLayer by viewModel.mapLayer.collectAsStateWithLifecycle()
     val filter by viewModel.aircraftFilter.collectAsStateWithLifecycle()
@@ -134,13 +147,16 @@ fun LiveMapScreen(
     val deviceLoc by viewModel.deviceLocation.collectAsStateWithLifecycle()
 
     val favIcaoSet = remember(favAircraft) { favAircraft.map { it.icao24.lowercase() }.toSet() }
-    val filteredAircraft = remember(snapshot.aircraft, filter) {
-        snapshot.aircraft.filter { it.hasPosition && filter.matches(it) }
+    val filteredAircraft = remember(snapshot.aircraft, metadataMap, filter) {
+        snapshot.aircraft.filter { ac ->
+            ac.hasPosition && filter.matches(ac, metadataMap[ac.icao24.lowercase()])
+        }
     }
 
     var mapViewRef by remember { mutableStateOf<MapView?>(null) }
     var visibleAirports by remember { mutableStateOf<List<Airport>>(emptyList()) }
     var selectedAircraft by remember { mutableStateOf<AircraftState?>(null) }
+    var selectedRoute by remember { mutableStateOf<AircraftRouteInfo?>(null) }
     var selectedTrack by remember { mutableStateOf<List<AircraftTrackPoint>>(emptyList()) }
     var trackStatusMessage by remember { mutableStateOf<String?>(null) }
     var isLoadingTrack by remember { mutableStateOf(false) }
@@ -152,6 +168,12 @@ fun LiveMapScreen(
     var searchResults by remember { mutableStateOf<List<GeoSearchResult>>(emptyList()) }
     var isSearchingGeo by remember { mutableStateOf(false) }
 
+    val isDarkLayer = MapTileSources.isDarkBase(mapLayer)
+    val hudBg = if (isDarkLayer) Color(0xE80A1728) else Color(0xF5FFFFFF)
+    val hudFg = if (isDarkLayer) PureWhite else NavyPrimary
+    val hudMuted = if (isDarkLayer) PureWhite.copy(alpha = 0.65f) else Color(0xFF64748B)
+    val hudBorder = if (isDarkLayer) PureWhite.copy(alpha = 0.12f) else Color(0x1A0B1F3A)
+
     val locationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { granted ->
@@ -160,7 +182,7 @@ fun LiveMapScreen(
                 val loc = LocationHelper.getCurrentLocation(context)
                 viewModel.updateDeviceLocation()
                 if (loc != null) {
-                    mapViewRef?.controller?.animateTo(GeoPoint(loc.latitude, loc.longitude), 8.2, 800L)
+                    mapViewRef?.controller?.animateTo(GeoPoint(loc.latitude, loc.longitude), 8.0, 750L)
                     viewModel.refreshAircraft(
                         boundingBox = BoundingBox.around(loc.latitude, loc.longitude, 7.0, 9.0),
                         scopeLabel = "Around you (${"%.1f".format(loc.latitude)}°, ${"%.1f".format(loc.longitude)}°)"
@@ -168,6 +190,13 @@ fun LiveMapScreen(
                 }
             }
         }
+    }
+
+    // Fetch real aircraft model, registration, photo, and flight route when user selects an aircraft
+    LaunchedEffect(selectedAircraft?.icao24) {
+        val ac = selectedAircraft ?: return@LaunchedEffect
+        viewModel.enrichAircraft(ac, includePhoto = true)
+        selectedRoute = viewModel.fetchRoute(ac.callsign)
     }
 
     // Keep selectedAircraft telemetry fresh when snapshot updates
@@ -199,6 +228,7 @@ fun LiveMapScreen(
             onAircraftClick = { ac ->
                 selectedAircraft = ac
                 selectedTrack = emptyList()
+                selectedRoute = null
                 trackStatusMessage = null
             },
             onClusterClick = { center, targetZoom ->
@@ -223,20 +253,30 @@ fun LiveMapScreen(
         viewModel.clearMapFocusTarget()
     }
 
-    // Sync overlay data & invalidate map
-    LaunchedEffect(filteredAircraft, visibleAirports, selectedTrack, selectedAircraft, filter, mapLayer) {
-        aircraftOverlay.aircraft = filteredAircraft
-        aircraftOverlay.airports = visibleAirports
-        aircraftOverlay.trackPoints = selectedTrack
-        aircraftOverlay.selectedIcao24 = selectedAircraft?.icao24
-        aircraftOverlay.showAirports = filter.showAirportsLayer
-        aircraftOverlay.enableClustering = filter.enableClustering
-        aircraftOverlay.isDarkBase = mapLayer == MapLayer.DARK_RADAR || mapLayer == MapLayer.SATELLITE
-        mapViewRef?.setTileSource(MapTileSources.forLayer(mapLayer))
-        mapViewRef?.invalidate()
+    // Switch tile source ONLY when mapLayer genuinely changes — prevents wiping active tile downloads!
+    LaunchedEffect(mapLayer, mapViewRef) {
+        val map = mapViewRef ?: return@LaunchedEffect
+        val desiredSource = MapTileSources.forLayer(mapLayer)
+        if (map.tileProvider.tileSource.name() != desiredSource.name()) {
+            map.setTileSource(desiredSource)
+        }
+        val filterMatrix = MapTileSources.colorFilterFor(mapLayer)
+        map.overlayManager.tilesOverlay.setColorFilter(filterMatrix)
+        map.overlayManager.tilesOverlay.loadingBackgroundColor = if (isDarkLayer) {
+            AndroidColor.parseColor("#0A1628")
+        } else {
+            AndroidColor.parseColor("#E9EEF5")
+        }
+        map.overlayManager.tilesOverlay.loadingLineColor = if (isDarkLayer) {
+            AndroidColor.parseColor("#132642")
+        } else {
+            AndroidColor.parseColor("#D8E1EC")
+        }
+        map.invalidate()
     }
 
-    DisposableEffect(lifecycleOwner, mapViewRef) {
+    // Lifecycle resume/pause cleanly (detach ONLY on dispose of screen)
+    DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> mapViewRef?.onResume()
@@ -247,7 +287,9 @@ fun LiveMapScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            mapViewRef?.onPause()
             mapViewRef?.onDetach()
+            mapViewRef = null
         }
     }
 
@@ -256,28 +298,43 @@ fun LiveMapScreen(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 MapView(ctx).apply {
+                    setUseDataConnection(true)
+                    isTilesScaledToDpi = true
                     setTileSource(MapTileSources.forLayer(mapLayer))
+                    overlayManager.tilesOverlay.setColorFilter(MapTileSources.colorFilterFor(mapLayer))
+                    overlayManager.tilesOverlay.loadingBackgroundColor = AndroidColor.parseColor("#0A1628")
+                    overlayManager.tilesOverlay.loadingLineColor = AndroidColor.parseColor("#132642")
+
                     setMultiTouchControls(true)
                     zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
                     minZoomLevel = 2.5
                     maxZoomLevel = 16.0
-                    val initLat = deviceLoc?.latitude ?: 28.55
+                    isHorizontalMapRepetitionEnabled = true
+                    isVerticalMapRepetitionEnabled = false
+
+                    val initLat = deviceLoc?.latitude ?: 26.5
                     val initLon = deviceLoc?.longitude ?: 72.0
-                    controller.setZoom(if (deviceLoc != null) 7.0 else 4.6)
+                    controller.setZoom(if (deviceLoc != null) 6.5 else 4.6)
                     controller.setCenter(GeoPoint(initLat, initLon))
+
+                    aircraftOverlay.aircraft = filteredAircraft
+                    aircraftOverlay.metadataMap = metadataMap
+                    aircraftOverlay.isDarkBase = isDarkLayer
                     overlays.add(aircraftOverlay)
 
                     val reportBounds = {
                         val bb = boundingBox
-                        val safeBox = BoundingBox(
-                            minLat = bb.latSouth.coerceIn(-85.0, 85.0),
-                            minLon = bb.lonWest.coerceIn(-180.0, 180.0),
-                            maxLat = bb.latNorth.coerceIn(-85.0, 85.0),
-                            maxLon = bb.lonEast.coerceIn(-180.0, 180.0)
-                        )
-                        viewModel.onMapBoundsChanged(safeBox)
-                        scope.launch {
-                            visibleAirports = viewModel.getAirportsInBounds(safeBox)
+                        if (bb.latNorth > bb.latSouth && bb.lonEast != bb.lonWest) {
+                            val safeBox = BoundingBox(
+                                minLat = bb.latSouth.coerceIn(-85.0, 85.0),
+                                minLon = bb.lonWest.coerceIn(-180.0, 180.0),
+                                maxLat = bb.latNorth.coerceIn(-85.0, 85.0),
+                                maxLon = bb.lonEast.coerceIn(-180.0, 180.0)
+                            )
+                            viewModel.onMapBoundsChanged(safeBox)
+                            scope.launch {
+                                visibleAirports = viewModel.getAirportsInBounds(safeBox)
+                            }
                         }
                     }
 
@@ -292,13 +349,30 @@ fun LiveMapScreen(
                             return false
                         }
                     })
-                    post { reportBounds() }
+
+                    onResume()
+                    post {
+                        reportBounds()
+                        invalidate()
+                    }
                     mapViewRef = this
                 }
+            },
+            update = { map ->
+                aircraftOverlay.aircraft = filteredAircraft
+                aircraftOverlay.metadataMap = metadataMap
+                aircraftOverlay.airports = visibleAirports
+                aircraftOverlay.trackPoints = selectedTrack
+                aircraftOverlay.activeRoute = selectedRoute
+                aircraftOverlay.selectedIcao24 = selectedAircraft?.icao24
+                aircraftOverlay.showAirports = filter.showAirportsLayer
+                aircraftOverlay.enableClustering = filter.enableClustering
+                aircraftOverlay.isDarkBase = isDarkLayer
+                map.invalidate()
             }
         )
 
-        // Top Search & Status Overlay
+        // Top Search & Category Filter Rail
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -306,9 +380,9 @@ fun LiveMapScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = DeepNavy.copy(alpha = 0.90f),
-                border = BorderStroke(1.dp, SkyBlue.copy(alpha = 0.28f)),
+                shape = RoundedCornerShape(16.dp),
+                color = hudBg,
+                border = BorderStroke(1.dp, hudBorder),
                 shadowElevation = 6.dp
             ) {
                 Row(
@@ -320,7 +394,7 @@ fun LiveMapScreen(
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = null,
-                        tint = SkyBlueLight,
+                        tint = SkyBlue,
                         modifier = Modifier.padding(start = 10.dp)
                     )
                     OutlinedTextField(
@@ -328,8 +402,8 @@ fun LiveMapScreen(
                         onValueChange = { searchQuery = it },
                         placeholder = {
                             Text(
-                                "Search city, country, airport (DEL, LHR)...",
-                                color = PureWhite.copy(alpha = 0.55f),
+                                "Search city, airport (DEL, DXB, LHR)...",
+                                color = hudMuted,
                                 style = MaterialTheme.typography.bodyMedium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -338,11 +412,11 @@ fun LiveMapScreen(
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
-                            unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
-                            focusedTextColor = PureWhite,
-                            unfocusedTextColor = PureWhite,
-                            cursorColor = SkyBlueLight
+                            focusedBorderColor = Color.Transparent,
+                            unfocusedBorderColor = Color.Transparent,
+                            focusedTextColor = hudFg,
+                            unfocusedTextColor = hudFg,
+                            cursorColor = SkyBlue
                         )
                     )
                     if (isSearchingGeo) {
@@ -351,27 +425,28 @@ fun LiveMapScreen(
                                 .padding(end = 10.dp)
                                 .size(18.dp),
                             strokeWidth = 2.dp,
-                            color = SkyBlueLight
+                            color = SkyBlue
                         )
                     } else if (searchQuery.isNotEmpty()) {
                         IconButton(onClick = {
                             searchQuery = ""
                             searchResults = emptyList()
                         }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = PureWhite.copy(alpha = 0.8f))
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = hudMuted)
                         }
                     }
                 }
             }
 
-            // Search results dropdown
+            // Geo Search Dropdown
             AnimatedVisibility(visible = searchResults.isNotEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = DeepNavy.copy(alpha = 0.95f),
-                    border = BorderStroke(1.dp, SkyBlue.copy(alpha = 0.25f))
+                    color = hudBg,
+                    border = BorderStroke(1.dp, hudBorder),
+                    shadowElevation = 8.dp
                 ) {
-                    LazyColumn(modifier = Modifier.height((searchResults.size * 58).coerceAtMost(240).dp)) {
+                    LazyColumn(modifier = Modifier.height((searchResults.size * 58).coerceAtMost(236).dp)) {
                         items(searchResults) { item ->
                             Row(
                                 modifier = Modifier
@@ -394,203 +469,234 @@ fun LiveMapScreen(
                                 Icon(
                                     imageVector = if (item.isAirport) Icons.Rounded.LocalAirport else Icons.Rounded.Public,
                                     contentDescription = null,
-                                    tint = if (item.isAirport) DelayedAmber else SkyBlueLight,
+                                    tint = if (item.isAirport) DelayedAmber else SkyBlue,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = item.title,
                                         style = MaterialTheme.typography.titleSmall,
-                                        color = PureWhite,
+                                        color = hudFg,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = item.subtitle,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = PureWhite.copy(alpha = 0.65f),
+                                        color = hudMuted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
-                            HorizontalDivider(color = PureWhite.copy(alpha = 0.08f))
+                            HorizontalDivider(color = hudBorder)
                         }
                     }
                 }
             }
 
-            // Live status strip + count + filter badge
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            // One-thumb Aircraft Category Filter Strip
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(end = 6.dp)
             ) {
-                LiveStatusPill(status = snapshot.status)
-                Surface(
-                    color = DeepNavy.copy(alpha = 0.85f),
-                    shape = RoundedCornerShape(999.dp),
-                    border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.14f))
-                ) {
-                    Text(
-                        text = "${filteredAircraft.size} aircraft · ${UnitFormatter.formatRelativeTime(snapshot.fetchedAtMs.takeIf { it > 0 })}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = PureWhite,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-                }
-                if (snapshot.rateLimitRemaining != null) {
+                items(AircraftCategory.entries) { cat ->
+                    val active = filter.category == cat
                     Surface(
-                        color = DeepNavy.copy(alpha = 0.85f),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable {
+                                viewModel.updateFilter { it.copy(category = cat) }
+                            },
                         shape = RoundedCornerShape(999.dp),
-                        border = BorderStroke(1.dp, SkyBlue.copy(alpha = 0.3f))
+                        color = if (active) SkyBlue else hudBg,
+                        border = BorderStroke(1.dp, if (active) SkyBlue else hudBorder),
+                        shadowElevation = 2.dp
                     ) {
                         Text(
-                            text = "${snapshot.rateLimitRemaining} cr",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = SkyBlueLight,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            text = cat.shortLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (active) DeepNavy else hudFg,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                         )
                     }
                 }
             }
         }
 
-        // Right-side Map Controls Rail
+        // Right-side Grouped Aviation Tool Dock
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 12.dp, bottom = 18.dp),
+                .padding(end = 12.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            MapControlButton(
-                icon = Icons.Rounded.Layers,
-                contentDescription = "Map layers",
-                onClick = { showLayersSheet = true }
-            )
-            MapControlButton(
-                icon = Icons.Rounded.FilterList,
-                contentDescription = "Filters",
-                badgeCount = filter.activeCount,
-                onClick = { showFiltersSheet = true }
-            )
-            MapControlButton(
-                icon = Icons.Rounded.MyLocation,
-                contentDescription = "Current location",
-                onClick = {
-                    if (!LocationHelper.hasLocationPermission(context)) {
-                        locationLauncher.launch(
-                            arrayOf(
-                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                Manifest.permission.ACCESS_COARSE_LOCATION
-                            )
-                        )
-                    } else {
-                        scope.launch {
-                            val loc = LocationHelper.getCurrentLocation(context)
-                            if (loc != null) {
-                                mapViewRef?.controller?.animateTo(
-                                    GeoPoint(loc.latitude, loc.longitude),
-                                    8.2,
-                                    700L
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = hudBg,
+                border = BorderStroke(1.dp, hudBorder),
+                shadowElevation = 6.dp
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    DockIconButton(
+                        icon = Icons.Rounded.Layers,
+                        contentDescription = "Map layers",
+                        tint = hudFg,
+                        onClick = { showLayersSheet = true }
+                    )
+                    HorizontalDivider(modifier = Modifier.width(28.dp), color = hudBorder)
+                    DockIconButton(
+                        icon = Icons.Rounded.FilterList,
+                        contentDescription = "Filters",
+                        tint = if (filter.activeCount > 0) SkyBlue else hudFg,
+                        badgeCount = filter.activeCount,
+                        onClick = { showFiltersSheet = true }
+                    )
+                    HorizontalDivider(modifier = Modifier.width(28.dp), color = hudBorder)
+                    DockIconButton(
+                        icon = Icons.Rounded.MyLocation,
+                        contentDescription = "Current location",
+                        tint = hudFg,
+                        onClick = {
+                            if (!LocationHelper.hasLocationPermission(context)) {
+                                locationLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                    )
                                 )
-                                viewModel.refreshAircraft(
-                                    BoundingBox.around(loc.latitude, loc.longitude, 7.0, 9.0),
-                                    "Around you"
-                                )
+                            } else {
+                                scope.launch {
+                                    val loc = LocationHelper.getCurrentLocation(context)
+                                    if (loc != null) {
+                                        mapViewRef?.controller?.animateTo(
+                                            GeoPoint(loc.latitude, loc.longitude),
+                                            8.0,
+                                            700L
+                                        )
+                                        viewModel.refreshAircraft(
+                                            BoundingBox.around(loc.latitude, loc.longitude, 7.0, 9.0),
+                                            "Around you"
+                                        )
+                                    }
+                                }
                             }
                         }
-                    }
-                }
-            )
-            MapControlButton(
-                icon = Icons.Rounded.Refresh,
-                contentDescription = "Refresh viewport",
-                isLoading = isRefreshing,
-                onClick = {
-                    val map = mapViewRef
-                    if (map != null) {
-                        val bb = map.boundingBox
-                        val safe = BoundingBox(
-                            bb.latSouth.coerceIn(-85.0, 85.0),
-                            bb.lonWest.coerceIn(-180.0, 180.0),
-                            bb.latNorth.coerceIn(-85.0, 85.0),
-                            bb.lonEast.coerceIn(-180.0, 180.0)
-                        )
-                        if (safe.areaSqDeg > 9000.0) {
-                            viewModel.refreshGlobalSnapshot()
-                        } else {
-                            viewModel.refreshAircraft(safe, "Current map area")
+                    )
+                    HorizontalDivider(modifier = Modifier.width(28.dp), color = hudBorder)
+                    DockIconButton(
+                        icon = Icons.Rounded.Refresh,
+                        contentDescription = "Refresh viewport",
+                        tint = hudFg,
+                        isLoading = isRefreshing,
+                        onClick = {
+                            val map = mapViewRef
+                            if (map != null) {
+                                val bb = map.boundingBox
+                                val safe = BoundingBox(
+                                    bb.latSouth.coerceIn(-85.0, 85.0),
+                                    bb.lonWest.coerceIn(-180.0, 180.0),
+                                    bb.latNorth.coerceIn(-85.0, 85.0),
+                                    bb.lonEast.coerceIn(-180.0, 180.0)
+                                )
+                                if (safe.areaSqDeg > 9000.0) {
+                                    viewModel.refreshGlobalSnapshot()
+                                } else {
+                                    viewModel.refreshAircraft(safe, "Current map area")
+                                }
+                            } else {
+                                viewModel.refreshAircraft()
+                            }
                         }
-                    } else {
-                        viewModel.refreshAircraft()
-                    }
+                    )
                 }
-            )
+            }
+
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = DeepNavy.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.14f))
+                shape = RoundedCornerShape(16.dp),
+                color = hudBg,
+                border = BorderStroke(1.dp, hudBorder),
+                shadowElevation = 6.dp
             ) {
-                Column {
-                    IconButton(
-                        onClick = { mapViewRef?.controller?.zoomIn() },
-                        modifier = Modifier.size(42.dp)
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Zoom in", tint = PureWhite)
-                    }
-                    HorizontalDivider(modifier = Modifier.width(28.dp), color = PureWhite.copy(alpha = 0.12f))
-                    IconButton(
-                        onClick = { mapViewRef?.controller?.zoomOut() },
-                        modifier = Modifier.size(42.dp)
-                    ) {
-                        Icon(Icons.Rounded.Remove, contentDescription = "Zoom out", tint = PureWhite)
-                    }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    DockIconButton(
+                        icon = Icons.Rounded.Add,
+                        contentDescription = "Zoom in",
+                        tint = hudFg,
+                        onClick = { mapViewRef?.controller?.zoomIn() }
+                    )
+                    HorizontalDivider(modifier = Modifier.width(28.dp), color = hudBorder)
+                    DockIconButton(
+                        icon = Icons.Rounded.Remove,
+                        contentDescription = "Zoom out",
+                        tint = hudFg,
+                        onClick = { mapViewRef?.controller?.zoomOut() }
+                    )
                 }
             }
         }
 
-        // Bottom-left compact scope & legend pill
+        // Unified Bottom-Left Live Telemetry Status Pill
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = 12.dp, bottom = 18.dp)
+                .padding(start = 12.dp, bottom = 16.dp)
                 .clickable { viewModel.refreshGlobalSnapshot() },
-            shape = RoundedCornerShape(14.dp),
-            color = DeepNavy.copy(alpha = 0.88f),
-            border = BorderStroke(1.dp, SkyBlue.copy(alpha = 0.25f))
+            shape = RoundedCornerShape(16.dp),
+            color = hudBg,
+            border = BorderStroke(1.dp, hudBorder),
+            shadowElevation = 6.dp
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Icon(Icons.Rounded.Public, contentDescription = null, tint = SkyBlueLight, modifier = Modifier.size(16.dp))
-                Column {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LiveStatusPill(status = snapshot.status, compact = true)
                     Text(
-                        text = if (snapshot.isGlobalScope) "Global" else "Regional · Tap for Global",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = PureWhite,
+                        text = "${filteredAircraft.size} visible",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = hudFg,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        text = if (snapshot.fetchedAtMs > 0) UnitFormatter.formatShortTime(snapshot.fetchedAtMs) else "Not loaded",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = PureWhite.copy(alpha = 0.65f)
-                    )
+                    if (snapshot.rateLimitRemaining != null) {
+                        Text(
+                            text = "· ${snapshot.rateLimitRemaining} cr",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SkyBlue,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
+                Text(
+                    text = "${if (snapshot.isGlobalScope) "Global" else "Regional (tap for global)"} · ${
+                        if (snapshot.fetchedAtMs > 0) UnitFormatter.formatShortTime(snapshot.fetchedAtMs) else "Loading..."
+                    }",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = hudMuted
+                )
             }
         }
     }
 
-    // Selected Aircraft Bottom Sheet Preview
+    // Selected Aircraft Rich Preview Bottom Sheet
     selectedAircraft?.let { ac ->
         val isFav = ac.icao24.lowercase() in favIcaoSet
+        val meta = metadataMap[ac.icao24.lowercase()]
+        val effectiveCat = meta?.category?.takeIf { it != AircraftCategory.OTHER }
+            ?: AircraftClassifier.classify(meta?.icaoTypeCode, meta?.model, meta?.operatorName, ac.category)
+        val route = selectedRoute
+
         ModalBottomSheet(
             onDismissRequest = {
                 selectedAircraft = null
                 selectedTrack = emptyList()
+                selectedRoute = null
                 trackStatusMessage = null
             },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -599,22 +705,49 @@ fun LiveMapScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 6.dp),
+                    .padding(horizontal = 18.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                // Header with photo thumbnail + identity
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 96.dp, height = 66.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                Brush.linearGradient(listOf(DeepNavy, NavyPrimary))
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AirplanemodeActive,
+                            contentDescription = null,
+                            tint = SkyBlueLight.copy(alpha = 0.45f),
+                            modifier = Modifier.size(28.dp).rotate(45f)
+                        )
+                        val img = meta?.photoThumbUrl ?: meta?.photoUrl
+                        if (!img.isNullOrBlank()) {
+                            AsyncImage(
+                                model = img,
+                                contentDescription = meta?.displayModel ?: ac.displayCallsign,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
                                 text = ac.displayCallsign,
-                                style = MaterialTheme.typography.headlineMedium,
+                                style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Surface(
@@ -622,21 +755,38 @@ fun LiveMapScreen(
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
-                                    text = if (ac.onGround) "GROUND" else "AIRBORNE",
+                                    text = if (ac.onGround) "GND" else "LIVE",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (ac.onGround) DelayedAmber else LiveEmerald,
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                 )
                             }
                         }
                         Text(
-                            text = "ICAO24: ${ac.icao24.uppercase()} · ${ac.originCountry}",
+                            text = meta?.displayModel
+                                ?: if (effectiveCat != AircraftCategory.OTHER) effectiveCat.label else "Fetching airframe...",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = SkyBlue,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val subline = listOfNotNull(
+                            meta?.operatorName ?: route?.airlineName,
+                            meta?.registration,
+                            ac.icao24.uppercase()
+                        ).joinToString(" · ")
+                        Text(
+                            text = subline,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontFamily = FontFamily.Monospace
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+
                     IconButton(onClick = { viewModel.toggleFavouriteAircraft(ac) }) {
                         Icon(
                             imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -646,11 +796,45 @@ fun LiveMapScreen(
                     }
                 }
 
+                // Category badge & route pill if known
+                if (route != null && route.hasEndpoints) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text(route.originIata!!, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                                Text(route.originCity ?: route.originCountry.orEmpty(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                HorizontalDivider(modifier = Modifier.width(34.dp), color = SkyBlue)
+                                Icon(Icons.Rounded.AirplanemodeActive, contentDescription = null, tint = SkyBlue, modifier = Modifier.size(18.dp).rotate(90f))
+                                HorizontalDivider(modifier = Modifier.width(34.dp), color = SkyBlue)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(route.destinationIata!!, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                                Text(route.destinationCity ?: route.destinationCountry.orEmpty(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TelemetryCell(
                         label = "Altitude",
                         value = if (ac.onGround) "On Ground" else UnitFormatter.formatAltitude(ac.effectiveAltitudeM, prefs.altitudeUnit),
-                        subValue = UnitFormatter.formatFlightLevel(ac.effectiveAltitudeM),
+                        subValue = UnitFormatter.formatFlightLevel(ac.effectiveAltitudeM) ?: effectiveCat.shortLabel,
                         icon = Icons.Rounded.Terrain,
                         modifier = Modifier.weight(1f)
                     )
@@ -810,6 +994,20 @@ fun LiveMapScreen(
                     }
                 }
 
+                Text("Aircraft Category", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AircraftCategory.entries.forEach { cat ->
+                        FilterChip(
+                            selected = filter.category == cat,
+                            onClick = { viewModel.updateFilter { it.copy(category = cat) } },
+                            label = { Text(cat.shortLabel) }
+                        )
+                    }
+                }
+
                 Text("Flight Status", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
@@ -856,7 +1054,7 @@ fun LiveMapScreen(
                 OutlinedTextField(
                     value = filter.queryText,
                     onValueChange = { v -> viewModel.updateFilter { it.copy(queryText = v) } },
-                    label = { Text("Callsign, ICAO24, or Country") },
+                    label = { Text("Callsign, Model (A320/B777), Reg, Airline") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -898,38 +1096,34 @@ fun LiveMapScreen(
 }
 
 @Composable
-private fun MapControlButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun DockIconButton(
+    icon: ImageVector,
     contentDescription: String,
+    tint: Color,
     badgeCount: Int = 0,
     isLoading: Boolean = false,
     onClick: () -> Unit
 ) {
-    Box {
-        Surface(
-            modifier = Modifier
-                .size(44.dp)
-                .clickable(enabled = !isLoading, onClick = onClick),
-            shape = RoundedCornerShape(14.dp),
-            color = DeepNavy.copy(alpha = 0.88f),
-            border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.14f)),
-            shadowElevation = 4.dp
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = SkyBlueLight
-                    )
-                } else {
-                    Icon(icon, contentDescription = contentDescription, tint = PureWhite, modifier = Modifier.size(21.dp))
-                }
-            }
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clickable(enabled = !isLoading, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        if (isLoading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = SkyBlue
+            )
+        } else {
+            Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(21.dp))
         }
         if (badgeCount > 0) {
             Surface(
-                modifier = Modifier.align(Alignment.TopEnd),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp),
                 shape = CircleShape,
                 color = SkyBlue
             ) {
@@ -938,7 +1132,7 @@ private fun MapControlButton(
                     style = MaterialTheme.typography.labelSmall,
                     color = DeepNavy,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                 )
             }
         }

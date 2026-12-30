@@ -2,26 +2,35 @@ package com.arafat.skytrace.ui.map
 
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Point
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.MotionEvent
+import com.arafat.skytrace.data.model.AircraftCategory
+import com.arafat.skytrace.data.model.AircraftClassifier
+import com.arafat.skytrace.data.model.AircraftMetadata
+import com.arafat.skytrace.data.model.AircraftRouteInfo
 import com.arafat.skytrace.data.model.AircraftState
 import com.arafat.skytrace.data.model.AircraftTrackPoint
 import com.arafat.skytrace.data.model.Airport
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Overlay
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * High-performance custom osmdroid overlay that renders:
- * - Genuine aircraft markers rotated to their true_track heading
+ * - Distinct category-specific aircraft silhouettes (widebody, narrowbody, cargo, regional, bizjet, heli, prop)
  * - Screen-space grid clustering when zoomed out
  * - Airport beacons when enabled
- * - Optional flight trajectory polyline
+ * - Flight trajectory polyline and origin->destination great-circle route arc
  */
 class AircraftMapOverlay(
     private val density: Float,
@@ -31,8 +40,10 @@ class AircraftMapOverlay(
 ) : Overlay() {
 
     var aircraft: List<AircraftState> = emptyList()
+    var metadataMap: Map<String, AircraftMetadata> = emptyMap()
     var airports: List<Airport> = emptyList()
     var trackPoints: List<AircraftTrackPoint> = emptyList()
+    var activeRoute: AircraftRouteInfo? = null
     var selectedIcao24: String? = null
     var showAirports: Boolean = true
     var enableClustering: Boolean = true
@@ -43,35 +54,36 @@ class AircraftMapOverlay(
     private val planePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val planeStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.2f * density
-        color = Color.parseColor("#CC071426")
+        strokeWidth = 1.15f * density
+        strokeJoin = Paint.Join.ROUND
+        color = Color.parseColor("#DD071426")
     }
     private val selectedRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.6f * density
+        strokeWidth = 2.4f * density
         color = Color.parseColor("#FFFFFFFF")
     }
     private val selectedGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.parseColor("#380EA5E9")
+        color = Color.parseColor("#4038BDF8")
     }
     private val clusterFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.parseColor("#E60B1F3A")
+        color = Color.parseColor("#EB0A1C34")
     }
     private val clusterRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2f * density
+        strokeWidth = 1.8f * density
         color = Color.parseColor("#FF38BDF8")
     }
     private val clusterTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
-        textSize = 11.5f * density
+        textSize = 11f * density
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         textAlign = Paint.Align.CENTER
     }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = 10f * density
+        textSize = 9.5f * density
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
     }
     private val labelBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -83,7 +95,7 @@ class AircraftMapOverlay(
     }
     private val airportRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.5f * density
+        strokeWidth = 1.4f * density
         color = Color.parseColor("#FF071426")
     }
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -93,26 +105,112 @@ class AircraftMapOverlay(
         strokeJoin = Paint.Join.ROUND
         color = Color.parseColor("#FF38BDF8")
     }
+    private val routePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * density
+        strokeCap = Paint.Cap.ROUND
+        color = Color.parseColor("#BB38BDF8")
+        pathEffect = DashPathEffect(floatArrayOf(8f * density, 6f * density), 0f)
+    }
+    private val routeEndpointPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#FF38BDF8")
+    }
 
-    // Reusable jet silhouette pointing North (0°)
-    private val jetPath = Path().apply {
-        val s = 1.0f * density
-        moveTo(0f, -11f * s)
-        lineTo(1.7f * s, -4f * s)
-        lineTo(9.5f * s, 1.8f * s)
-        lineTo(9.5f * s, 4f * s)
-        lineTo(1.8f * s, 1.3f * s)
-        lineTo(1.6f * s, 6.8f * s)
-        lineTo(4.5f * s, 9.2f * s)
-        lineTo(4.5f * s, 10.6f * s)
-        lineTo(0f, 9f * s)
-        lineTo(-4.5f * s, 10.6f * s)
-        lineTo(-4.5f * s, 9.2f * s)
-        lineTo(-1.6f * s, 6.8f * s)
-        lineTo(-1.8f * s, 1.3f * s)
-        lineTo(-9.5f * s, 4f * s)
-        lineTo(-9.5f * s, 1.8f * s)
-        lineTo(-1.7f * s, -4f * s)
+    // Distinct aviation vector silhouettes pointing North (0°)
+    private val narrowbodyPath = Path().apply {
+        val s = density
+        moveTo(0f, -11.5f * s)
+        lineTo(1.6f * s, -4.2f * s)
+        lineTo(9.8f * s, 1.5f * s)
+        lineTo(9.8f * s, 3.8f * s)
+        lineTo(1.7f * s, 1.2f * s)
+        lineTo(1.5f * s, 6.8f * s)
+        lineTo(4.6f * s, 9.2f * s)
+        lineTo(4.6f * s, 10.6f * s)
+        lineTo(0f, 9.1f * s)
+        lineTo(-4.6f * s, 10.6f * s)
+        lineTo(-4.6f * s, 9.2f * s)
+        lineTo(-1.5f * s, 6.8f * s)
+        lineTo(-1.7f * s, 1.2f * s)
+        lineTo(-9.8f * s, 3.8f * s)
+        lineTo(-9.8f * s, 1.5f * s)
+        lineTo(-1.6f * s, -4.2f * s)
+        close()
+    }
+
+    private val widebodyPath = Path().apply {
+        val s = density
+        moveTo(0f, -13.5f * s)
+        lineTo(2.1f * s, -5.0f * s)
+        lineTo(12.2f * s, 1.8f * s)
+        lineTo(12.2f * s, 4.4f * s)
+        lineTo(2.1f * s, 1.6f * s)
+        lineTo(1.9f * s, 7.6f * s)
+        lineTo(5.6f * s, 10.2f * s)
+        lineTo(5.6f * s, 11.8f * s)
+        lineTo(0f, 10.0f * s)
+        lineTo(-5.6f * s, 11.8f * s)
+        lineTo(-5.6f * s, 10.2f * s)
+        lineTo(-1.9f * s, 7.6f * s)
+        lineTo(-2.1f * s, 1.6f * s)
+        lineTo(-12.2f * s, 4.4f * s)
+        lineTo(-12.2f * s, 1.8f * s)
+        lineTo(-2.1f * s, -5.0f * s)
+        close()
+    }
+
+    private val propPath = Path().apply {
+        val s = density
+        moveTo(0f, -9.5f * s)
+        lineTo(1.3f * s, -2.5f * s)
+        lineTo(9.2f * s, -0.8f * s)
+        lineTo(9.2f * s, 1.4f * s)
+        lineTo(1.3f * s, 1.2f * s)
+        lineTo(1.1f * s, 6.2f * s)
+        lineTo(3.8f * s, 7.6f * s)
+        lineTo(3.8f * s, 8.9f * s)
+        lineTo(0f, 8.0f * s)
+        lineTo(-3.8f * s, 8.9f * s)
+        lineTo(-3.8f * s, 7.6f * s)
+        lineTo(-1.1f * s, 6.2f * s)
+        lineTo(-1.3f * s, 1.2f * s)
+        lineTo(-9.2f * s, 1.4f * s)
+        lineTo(-9.2f * s, -0.8f * s)
+        lineTo(-1.3f * s, -2.5f * s)
+        close()
+    }
+
+    private val heliPath = Path().apply {
+        val s = density
+        // Body
+        addOval(RectF(-2.6f * s, -5.5f * s, 2.6f * s, 3.5f * s), Path.Direction.CW)
+        // Tail boom
+        addRect(RectF(-0.9f * s, 3.0f * s, 0.9f * s, 9.8f * s), Path.Direction.CW)
+        addRect(RectF(-2.8f * s, 8.4f * s, 2.8f * s, 9.8f * s), Path.Direction.CW)
+        // Rotor blades
+        addRect(RectF(-9.0f * s, -1.7f * s, 9.0f * s, -0.3f * s), Path.Direction.CW)
+        addRect(RectF(-0.7f * s, -9.8f * s, 0.7f * s, 7.8f * s), Path.Direction.CW)
+    }
+
+    private val bizjetPath = Path().apply {
+        val s = density
+        moveTo(0f, -10.5f * s)
+        lineTo(1.2f * s, -3.0f * s)
+        lineTo(8.2f * s, 2.6f * s)
+        lineTo(8.2f * s, 4.3f * s)
+        lineTo(1.2f * s, 2.0f * s)
+        lineTo(1.1f * s, 6.8f * s)
+        lineTo(4.0f * s, 8.5f * s)
+        lineTo(4.0f * s, 9.6f * s)
+        lineTo(0f, 8.4f * s)
+        lineTo(-4.0f * s, 9.6f * s)
+        lineTo(-4.0f * s, 8.5f * s)
+        lineTo(-1.1f * s, 6.8f * s)
+        lineTo(-1.2f * s, 2.0f * s)
+        lineTo(-8.2f * s, 4.3f * s)
+        lineTo(-8.2f * s, 2.6f * s)
+        lineTo(-1.2f * s, -3.0f * s)
         close()
     }
 
@@ -126,11 +224,52 @@ class AircraftMapOverlay(
 
     override fun draw(canvas: Canvas, mapView: MapView, shadow: Boolean) {
         if (shadow) return
-        val proj = mapView.projection
-        val zoom = mapView.zoomLevelDouble
         val width = mapView.width
         val height = mapView.height
-        val pad = 48f * density
+        if (width <= 0 || height <= 0) return
+
+        val proj = mapView.projection ?: return
+        val zoom = mapView.zoomLevelDouble
+        val pad = 52f * density
+
+        // 0. Great-circle route arc (if activeRoute has endpoints)
+        val route = activeRoute
+        if (route != null && route.hasCoordinates) {
+            val arcPoints = greatCirclePoints(
+                route.originLat!!,
+                route.originLon!!,
+                route.destinationLat!!,
+                route.destinationLon!!,
+                segments = 36
+            )
+            val routePath = Path()
+            arcPoints.forEachIndexed { idx, gp ->
+                proj.toPixels(gp, reusePoint)
+                if (idx == 0) routePath.moveTo(reusePoint.x.toFloat(), reusePoint.y.toFloat())
+                else routePath.lineTo(reusePoint.x.toFloat(), reusePoint.y.toFloat())
+            }
+            canvas.drawPath(routePath, routePaint)
+
+            // Draw endpoint dots & IATA labels
+            listOf(
+                Triple(route.originLat, route.originLon, route.originIata),
+                Triple(route.destinationLat, route.destinationLon, route.destinationIata)
+            ).forEach { (lat, lon, iata) ->
+                proj.toPixels(GeoPoint(lat, lon), reusePoint)
+                val ex = reusePoint.x.toFloat()
+                val ey = reusePoint.y.toFloat()
+                canvas.drawCircle(ex, ey, 5.5f * density, routeEndpointPaint)
+                canvas.drawCircle(ex, ey, 5.5f * density, airportRingPaint)
+                if (!iata.isNullOrBlank()) {
+                    labelPaint.color = Color.WHITE
+                    labelBgPaint.color = Color.parseColor("#D9071426")
+                    val tw = labelPaint.measureText(iata)
+                    val rect = RectF(ex - tw / 2f - 4f * density, ey - 20f * density, ex + tw / 2f + 4f * density, ey - 7f * density)
+                    canvas.drawRoundRect(rect, 4f * density, 4f * density, labelBgPaint)
+                    canvas.drawText(iata, ex - tw / 2f, ey - 10.5f * density, labelPaint)
+                }
+            }
+        }
 
         // 1. Track polyline (if selected aircraft track loaded)
         if (trackPoints.size >= 2) {
@@ -147,21 +286,21 @@ class AircraftMapOverlay(
         val airportHits = mutableListOf<RenderedAirport>()
         if (showAirports && zoom >= 4.0) {
             labelPaint.color = if (isDarkBase) Color.parseColor("#FDE68A") else Color.parseColor("#92400E")
-            labelBgPaint.color = if (isDarkBase) Color.parseColor("#AA071426") else Color.parseColor("#DDF8FAFC")
+            labelBgPaint.color = if (isDarkBase) Color.parseColor("#BA071426") else Color.parseColor("#E6F8FAFC")
             for (ap in airports) {
                 proj.toPixels(GeoPoint(ap.latitude, ap.longitude), reusePoint)
                 val x = reusePoint.x.toFloat()
                 val y = reusePoint.y.toFloat()
                 if (x < -pad || x > width + pad || y < -pad || y > height + pad) continue
-                val r = if (zoom >= 7.0) 5f * density else 3.5f * density
+                val r = if (zoom >= 7.0) 4.6f * density else 3.2f * density
                 canvas.drawCircle(x, y, r, airportPaint)
                 canvas.drawCircle(x, y, r, airportRingPaint)
-                if (zoom >= 5.5) {
+                if (zoom >= 5.6) {
                     val text = ap.iata
                     val tw = labelPaint.measureText(text)
-                    val rect = RectF(x + r + 3f, y - 8f * density, x + r + tw + 9f, y + 4f * density)
+                    val rect = RectF(x + r + 3f, y - 7.5f * density, x + r + tw + 9f, y + 4.5f * density)
                     canvas.drawRoundRect(rect, 4f * density, 4f * density, labelBgPaint)
-                    canvas.drawText(text, x + r + 6f, y + 1.5f * density, labelPaint)
+                    canvas.drawText(text, x + r + 6f, y + 1.8f * density, labelPaint)
                 }
                 airportHits.add(RenderedAirport(ap, x, y))
             }
@@ -171,23 +310,21 @@ class AircraftMapOverlay(
         // 3. Aircraft clustering & markers
         val acHits = mutableListOf<RenderedAircraft>()
         val clHits = mutableListOf<RenderedCluster>()
-        val shouldCluster = enableClustering && zoom < 6.8 && aircraft.size > 40
+        val shouldCluster = enableClustering && zoom < 6.4 && aircraft.size > 60
 
         if (shouldCluster) {
-            val cellSize = 64f * density
+            val cellSize = 62f * density
             val buckets = HashMap<Long, MutableList<Pair<AircraftState, Pair<Float, Float>>>>()
             for (ac in aircraft) {
                 val lat = ac.latitude ?: continue
                 val lon = ac.longitude ?: continue
-                // Always draw selected aircraft individually
-                if (ac.icao24.equals(selectedIcao24, ignoreCase = true)) {
-                    proj.toPixels(GeoPoint(lat, lon), reusePoint)
-                    acHits.add(RenderedAircraft(ac, reusePoint.x.toFloat(), reusePoint.y.toFloat()))
-                    continue
-                }
                 proj.toPixels(GeoPoint(lat, lon), reusePoint)
                 val x = reusePoint.x.toFloat()
                 val y = reusePoint.y.toFloat()
+                if (ac.icao24.equals(selectedIcao24, ignoreCase = true)) {
+                    acHits.add(RenderedAircraft(ac, x, y))
+                    continue
+                }
                 if (x < -pad || x > width + pad || y < -pad || y > height + pad) continue
                 val bx = (x / cellSize).toInt()
                 val by = (y / cellSize).toInt()
@@ -220,7 +357,7 @@ class AircraftMapOverlay(
 
         // Draw clusters
         for (cl in clHits) {
-            val radius = (15f + (cl.count.coerceAtMost(200) / 25f)) * density
+            val radius = (14f + (cl.count.coerceAtMost(220) / 28f)) * density
             canvas.drawCircle(cl.x, cl.y, radius, clusterFillPaint)
             canvas.drawCircle(cl.x, cl.y, radius, clusterRingPaint)
             val textY = cl.y - (clusterTextPaint.descent() + clusterTextPaint.ascent()) / 2f
@@ -231,29 +368,48 @@ class AircraftMapOverlay(
         // Draw aircraft (selected last so it stays on top)
         val sortedHits = acHits.sortedBy { if (it.state.icao24.equals(selectedIcao24, true)) 1 else 0 }
         labelPaint.color = if (isDarkBase) Color.WHITE else Color.parseColor("#0B1F3A")
-        labelBgPaint.color = if (isDarkBase) Color.parseColor("#B3071426") else Color.parseColor("#CCF8FAFC")
+        labelBgPaint.color = if (isDarkBase) Color.parseColor("#C2071426") else Color.parseColor("#E0F8FAFC")
 
         for (hit in sortedHits) {
             val ac = hit.state
+            val meta = metadataMap[ac.icao24.lowercase()]
+            val category = meta?.category?.takeIf { it != AircraftCategory.OTHER }
+                ?: AircraftClassifier.classify(meta?.icaoTypeCode, meta?.model, meta?.operatorName, ac.category)
             val isSelected = ac.icao24.equals(selectedIcao24, ignoreCase = true)
+
             if (isSelected) {
-                canvas.drawCircle(hit.x, hit.y, 18f * density, selectedGlowPaint)
-                canvas.drawCircle(hit.x, hit.y, 14f * density, selectedRingPaint)
+                canvas.drawCircle(hit.x, hit.y, 19f * density, selectedGlowPaint)
+                canvas.drawCircle(hit.x, hit.y, 15f * density, selectedRingPaint)
             }
+
             planePaint.color = markerColorInt(ac)
+            val silhouette = when (category) {
+                AircraftCategory.WIDEBODY, AircraftCategory.CARGO -> widebodyPath
+                AircraftCategory.REGIONAL, AircraftCategory.LIGHT_GA -> propPath
+                AircraftCategory.HELICOPTER -> heliPath
+                AircraftCategory.BUSINESS -> bizjetPath
+                else -> narrowbodyPath
+            }
+
             canvas.save()
             canvas.translate(hit.x, hit.y)
             canvas.rotate((ac.trueTrackDeg ?: 0.0).toFloat())
-            val scale = if (isSelected) 1.28f else if (zoom >= 8.0) 1.08f else 0.92f
+            val scale = when {
+                isSelected -> 1.18f
+                zoom >= 8.5 -> 1.04f
+                zoom >= 6.5 -> 0.92f
+                else -> 0.80f
+            }
             canvas.scale(scale, scale)
-            canvas.drawPath(jetPath, planePaint)
-            canvas.drawPath(jetPath, planeStrokePaint)
+            canvas.drawPath(silhouette, planePaint)
+            canvas.drawPath(silhouette, planeStrokePaint)
             canvas.restore()
 
             if (zoom >= 7.6 || isSelected) {
-                val text = ac.displayCallsign
+                val typeSuffix = meta?.icaoTypeCode?.takeIf { it.isNotBlank() && isSelected }?.let { " · $it" } ?: ""
+                val text = ac.displayCallsign + typeSuffix
                 val tw = labelPaint.measureText(text)
-                val topOffset = if (isSelected) 19f * density else 13f * density
+                val topOffset = if (isSelected) 20f * density else 13f * density
                 val rect = RectF(
                     hit.x - tw / 2f - 4.5f * density,
                     hit.y + topOffset,
@@ -272,7 +428,6 @@ class AircraftMapOverlay(
         val tapY = e.y
         val hitRadius = 26f * density
 
-        // 1. Check aircraft hits first (top-most)
         var bestAc: RenderedAircraft? = null
         var bestAcDist = hitRadius
         for (hit in lastAircraftHits) {
@@ -287,7 +442,6 @@ class AircraftMapOverlay(
             return true
         }
 
-        // 2. Check clusters
         for (cl in lastClusterHits) {
             val d = hypot(tapX - cl.x, tapY - cl.y)
             if (d < 28f * density) {
@@ -296,7 +450,6 @@ class AircraftMapOverlay(
             }
         }
 
-        // 3. Check airports
         var bestAp: RenderedAirport? = null
         var bestApDist = 20f * density
         for (hit in lastAirportHits) {
@@ -316,12 +469,48 @@ class AircraftMapOverlay(
 
     private fun markerColorInt(aircraft: AircraftState): Int {
         if (aircraft.onGround) return Color.parseColor("#94A3B8")
-        val altM = aircraft.effectiveAltitudeM ?: return Color.parseColor("#0EA5E9")
+        val altM = aircraft.effectiveAltitudeM ?: return Color.parseColor("#38BDF8")
         return when {
             altM < 3048.0 -> Color.parseColor("#38BDF8")
             altM < 7620.0 -> Color.parseColor("#0EA5E9")
             altM < 10668.0 -> Color.parseColor("#818CF8")
             else -> Color.parseColor("#FBBF24")
         }
+    }
+
+    private fun greatCirclePoints(
+        lat1Deg: Double,
+        lon1Deg: Double,
+        lat2Deg: Double,
+        lon2Deg: Double,
+        segments: Int
+    ): List<GeoPoint> {
+        val lat1 = Math.toRadians(lat1Deg)
+        val lon1 = Math.toRadians(lon1Deg)
+        val lat2 = Math.toRadians(lat2Deg)
+        val lon2 = Math.toRadians(lon2Deg)
+
+        val d = 2.0 * Math.asin(
+            sqrt(
+                sin((lat2 - lat1) / 2.0) * sin((lat2 - lat1) / 2.0) +
+                    cos(lat1) * cos(lat2) * sin((lon2 - lon1) / 2.0) * sin((lon2 - lon1) / 2.0)
+            )
+        )
+        if (d < 1e-6) return listOf(GeoPoint(lat1Deg, lon1Deg), GeoPoint(lat2Deg, lon2Deg))
+
+        val sinD = sin(d)
+        val pts = ArrayList<GeoPoint>(segments + 1)
+        for (i in 0..segments) {
+            val f = i.toDouble() / segments.toDouble()
+            val a = sin((1.0 - f) * d) / sinD
+            val b = sin(f * d) / sinD
+            val x = a * cos(lat1) * cos(lon1) + b * cos(lat2) * cos(lon2)
+            val y = a * cos(lat1) * sin(lon1) + b * cos(lat2) * sin(lon2)
+            val z = a * sin(lat1) + b * sin(lat2)
+            val lat = Math.toDegrees(atan2(z, sqrt(x * x + y * y)))
+            val lon = Math.toDegrees(atan2(y, x))
+            pts.add(GeoPoint(lat, lon))
+        }
+        return pts
     }
 }

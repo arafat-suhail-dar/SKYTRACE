@@ -354,7 +354,11 @@ fun AirportDetailScreen(
                             modifier = Modifier.fillMaxSize(),
                             factory = { ctx ->
                                 MapView(ctx).apply {
+                                    setUseDataConnection(true)
+                                    isTilesScaledToDpi = true
                                     setTileSource(MapTileSources.forLayer(MapLayer.DARK_RADAR))
+                                    overlayManager.tilesOverlay.loadingBackgroundColor = android.graphics.Color.parseColor("#0A1628")
+                                    overlayManager.tilesOverlay.loadingLineColor = android.graphics.Color.parseColor("#132642")
                                     setMultiTouchControls(true)
                                     zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
                                     controller.setZoom(11.8)
@@ -370,6 +374,7 @@ fun AirportDetailScreen(
                                             showAirports = true
                                         }
                                     )
+                                    onResume()
                                     miniMapRef = this
                                 }
                             }

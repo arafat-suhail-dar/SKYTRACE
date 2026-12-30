@@ -185,3 +185,61 @@ data class RunwayEntity(
         heHeadingDeg = heHeadingDeg
     )
 }
+
+@Entity(tableName = "aircraft_metadata")
+data class AircraftMetadataEntity(
+    @PrimaryKey val icao24: String,
+    val registration: String?,
+    val manufacturer: String?,
+    val model: String?,
+    val icaoTypeCode: String?,
+    val operatorName: String?,
+    val operatorCode: String?,
+    val categoryName: String,
+    val photoUrl: String?,
+    val photoThumbUrl: String?,
+    val photoCredit: String?,
+    val photoPageUrl: String?,
+    val fetchedAtMs: Long,
+    val source: String?
+) {
+    fun toDomain(): com.arafat.skytrace.data.model.AircraftMetadata =
+        com.arafat.skytrace.data.model.AircraftMetadata(
+            icao24 = icao24,
+            registration = registration,
+            manufacturer = manufacturer,
+            model = model,
+            icaoTypeCode = icaoTypeCode,
+            operatorName = operatorName,
+            operatorCode = operatorCode,
+            category = runCatching {
+                com.arafat.skytrace.data.model.AircraftCategory.valueOf(categoryName)
+            }.getOrDefault(com.arafat.skytrace.data.model.AircraftCategory.OTHER),
+            photoUrl = photoUrl,
+            photoThumbUrl = photoThumbUrl,
+            photoCredit = photoCredit,
+            photoPageUrl = photoPageUrl,
+            fetchedAtMs = fetchedAtMs,
+            source = source
+        )
+
+    companion object {
+        fun fromDomain(m: com.arafat.skytrace.data.model.AircraftMetadata): AircraftMetadataEntity =
+            AircraftMetadataEntity(
+                icao24 = m.icao24.lowercase(),
+                registration = m.registration,
+                manufacturer = m.manufacturer,
+                model = m.model,
+                icaoTypeCode = m.icaoTypeCode,
+                operatorName = m.operatorName,
+                operatorCode = m.operatorCode,
+                categoryName = m.category.name,
+                photoUrl = m.photoUrl,
+                photoThumbUrl = m.photoThumbUrl,
+                photoCredit = m.photoCredit,
+                photoPageUrl = m.photoPageUrl,
+                fetchedAtMs = m.fetchedAtMs,
+                source = m.source
+            )
+    }
+}

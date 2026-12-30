@@ -92,6 +92,7 @@ fun ExploreScreen(
     var selectedTab by rememberSaveable(initialTab) { mutableIntStateOf(initialTab) }
 
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
+    val metadataMap by viewModel.metadataMap.collectAsStateWithLifecycle()
     val stats by viewModel.stats.collectAsStateWithLifecycle()
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val favAircraft by viewModel.favouriteAircraft.collectAsStateWithLifecycle()
@@ -100,30 +101,42 @@ fun ExploreScreen(
     val favIcaoSet = remember(favAircraft) { favAircraft.map { it.icao24.lowercase() }.toSet() }
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedCategory by rememberSaveable { mutableStateOf(com.arafat.skytrace.data.model.AircraftCategory.ALL) }
     var searchResults by remember { mutableStateOf<List<AircraftState>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
     var searchNotice by remember { mutableStateOf<String?>(null) }
+
+    fun filterAircraftLocal(qRaw: String, cat: com.arafat.skytrace.data.model.AircraftCategory): List<AircraftState> {
+        val q = qRaw.trim().lowercase()
+        val f = com.arafat.skytrace.data.model.AircraftFilter(
+            category = cat,
+            queryText = q
+        )
+        return snapshot.aircraft.filter { ac ->
+            f.matches(ac, metadataMap[ac.icao24.lowercase()])
+        }.take(150)
+    }
 
     fun runSearch(rawQuery: String, recordHistory: Boolean = true) {
         val q = rawQuery.trim()
         searchQuery = q
         searchNotice = null
-        if (q.isEmpty()) {
+        if (q.isEmpty() && selectedCategory == com.arafat.skytrace.data.model.AircraftCategory.ALL) {
             searchResults = emptyList()
             return
         }
         scope.launch {
             isSearching = true
-            if (recordHistory) {
+            if (recordHistory && q.isNotEmpty()) {
                 viewModel.container.favouritesRepository.addSearchHistory(q, "AIRCRAFT")
             }
-            val local = viewModel.container.aircraftRepository.searchLocal(q)
-            // If user entered an exact 6-hex ICAO24 address, also query OpenSky directly
+            val local = filterAircraftLocal(q, selectedCategory)
             val isHexIcao = q.matches(Regex("^[a-fA-F0-9]{6}$"))
             if (isHexIcao) {
                 val remote = viewModel.container.aircraftRepository.fetchSingleAircraft(q)
                 remote.onSuccess { found ->
                     if (found != null) {
+                        viewModel.enrichAircraft(found, includePhoto = true)
                         searchResults = (listOf(found) + local).distinctBy { it.icao24.lowercase() }
                         searchNotice = "Matched live OpenSky state for ICAO24 ${q.uppercase()}."
                     } else {
@@ -138,20 +151,22 @@ fun ExploreScreen(
                 }
             } else {
                 searchResults = local
+                if (local.isNotEmpty()) {
+                    viewModel.enrichVisibleBatch(local, limit = 12)
+                }
             }
             isSearching = false
         }
     }
 
-    // Live filter local cache as user types
-    LaunchedEffect(searchQuery, snapshot.aircraft) {
-        val q = searchQuery.trim()
-        if (q.isEmpty()) {
+    // Live filter as user types or selects category
+    LaunchedEffect(searchQuery, selectedCategory, snapshot.aircraft, metadataMap) {
+        if (searchQuery.isBlank() && selectedCategory == com.arafat.skytrace.data.model.AircraftCategory.ALL) {
             searchResults = emptyList()
         } else {
-            val local = viewModel.container.aircraftRepository.searchLocal(q)
+            val q = searchQuery.trim()
             if (searchResults.isEmpty() || !q.matches(Regex("^[a-fA-F0-9]{6}$"))) {
-                searchResults = local
+                searchResults = filterAircraftLocal(q, selectedCategory)
             }
         }
     }
@@ -224,7 +239,7 @@ fun ExploreScreen(
                         OutlinedTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            placeholder = { Text("Callsign (AIC101, BAW117) or ICAO24 (3c6444)") },
+                            placeholder = { Text("Callsign, A320, B777, Airline, Reg or ICAO24") },
                             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                             trailingIcon = {
                                 if (isSearching) {
@@ -232,7 +247,6 @@ fun ExploreScreen(
                                 } else if (searchQuery.isNotEmpty()) {
                                     IconButton(onClick = {
                                         searchQuery = ""
-                                        searchResults = emptyList()
                                         searchNotice = null
                                     }) {
                                         Icon(Icons.Rounded.Close, contentDescription = "Clear search")
@@ -247,6 +261,21 @@ fun ExploreScreen(
                         )
                     }
 
+                    item {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            com.arafat.skytrace.data.model.AircraftCategory.entries.forEach { cat ->
+                                androidx.compose.material3.FilterChip(
+                                    selected = selectedCategory == cat,
+                                    onClick = { selectedCategory = cat },
+                                    label = { Text(cat.shortLabel) }
+                                )
+                            }
+                        }
+                    }
+
                     if (!searchNotice.isNullOrBlank()) {
                         item {
                             Text(
@@ -257,7 +286,7 @@ fun ExploreScreen(
                         }
                     }
 
-                    if (searchQuery.isBlank() && history.isNotEmpty()) {
+                    if (searchQuery.isBlank() && selectedCategory == com.arafat.skytrace.data.model.AircraftCategory.ALL && history.isNotEmpty()) {
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(
@@ -303,12 +332,12 @@ fun ExploreScreen(
                         }
                     }
 
-                    if (searchQuery.isBlank()) {
+                    if (searchQuery.isBlank() && selectedCategory == com.arafat.skytrace.data.model.AircraftCategory.ALL) {
                         item {
                             AviationEmptyState(
                                 icon = Icons.Rounded.AirplanemodeActive,
                                 title = "Search Live Airspace",
-                                description = "Enter a flight callsign, country, or exact 6-character ICAO24 transponder address to inspect genuine OpenSky aircraft telemetry."
+                                description = "Search by callsign, aircraft type (Airbus A320, Boeing 777), registration, airline, or tap any category chip above."
                             )
                         }
                     } else if (searchResults.isEmpty() && !isSearching) {
@@ -316,7 +345,7 @@ fun ExploreScreen(
                             AviationEmptyState(
                                 icon = Icons.Rounded.Search,
                                 title = "No Matching Aircraft",
-                                description = "Try searching an exact 6-hex ICAO24 address to query OpenSky directly, or fetch a Global snapshot on the Live Map.",
+                                description = "Try clearing the category filter, searching an exact 6-hex ICAO24 address, or fetching a Global snapshot.",
                                 actionLabel = "Fetch Global",
                                 onAction = { viewModel.refreshGlobalSnapshot() }
                             )
@@ -327,11 +356,14 @@ fun ExploreScreen(
                                 aircraft = ac,
                                 altitudeUnit = prefs.altitudeUnit,
                                 speedUnit = prefs.speedUnit,
+                                metadata = metadataMap[ac.icao24.lowercase()],
                                 isFavourite = ac.icao24.lowercase() in favIcaoSet,
                                 onToggleFavourite = { viewModel.toggleFavouriteAircraft(ac) },
                                 onClick = {
                                     scope.launch {
-                                        viewModel.container.favouritesRepository.addSearchHistory(searchQuery, "AIRCRAFT")
+                                        if (searchQuery.isNotBlank()) {
+                                            viewModel.container.favouritesRepository.addSearchHistory(searchQuery, "AIRCRAFT")
+                                        }
                                     }
                                     onOpenAircraftDetail(ac.icao24)
                                 }

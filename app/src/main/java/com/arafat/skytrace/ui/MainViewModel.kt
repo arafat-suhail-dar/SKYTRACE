@@ -53,6 +53,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val snapshot: StateFlow<AircraftSnapshot> = container.aircraftRepository.snapshot
 
+    val metadataMap: StateFlow<Map<String, com.arafat.skytrace.data.model.AircraftMetadata>> =
+        container.aircraftMetadataRepository.allMetadata
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
     val stats: StateFlow<AviationStats> = snapshot
         .map { container.aircraftRepository.computeStats(it) }
         .stateIn(
@@ -156,6 +160,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _lastMapBounds.value = bounds
     }
 
+    fun enrichAircraft(aircraft: AircraftState, includePhoto: Boolean = true) {
+        viewModelScope.launch {
+            container.aircraftMetadataRepository.fetchMetadata(
+                icao24 = aircraft.icao24,
+                openSkyCategory = aircraft.category,
+                includePhoto = includePhoto
+            )
+        }
+    }
+
+    fun enrichVisibleBatch(list: List<AircraftState>, limit: Int = 18) {
+        viewModelScope.launch {
+            val cached = metadataMap.value
+            val targets = list.filter { ac ->
+                val m = cached[ac.icao24.lowercase()]
+                m == null || !m.isKnownAirframe
+            }.take(limit)
+            for (ac in targets) {
+                launch {
+                    container.aircraftMetadataRepository.fetchMetadata(
+                        icao24 = ac.icao24,
+                        openSkyCategory = ac.category,
+                        includePhoto = false
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun fetchRoute(callsign: String?): com.arafat.skytrace.data.model.AircraftRouteInfo? =
+        container.aircraftMetadataRepository.fetchRoute(callsign)
+
     fun refreshAircraft(
         boundingBox: BoundingBox? = null,
         scopeLabel: String? = null,
@@ -185,8 +221,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val res = container.aircraftRepository.fetchStates(effectiveBox, effectiveLabel)
             res.onFailure { err ->
                 _statusBanner.value = err.message
-            }.onSuccess {
+            }.onSuccess { snap ->
                 _statusBanner.value = null
+                enrichVisibleBatch(snap.aircraft.filter { it.hasPosition }, limit = 24)
             }
             _isRefreshing.value = false
         }

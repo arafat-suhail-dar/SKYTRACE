@@ -142,6 +142,7 @@ data class AircraftFilter(
     val minAltitudeM: Double? = null,
     val maxAltitudeM: Double? = null,
     val originCountry: String? = null,
+    val category: AircraftCategory = AircraftCategory.ALL,
     val queryText: String = "",
     val showAirportsLayer: Boolean = true,
     val enableClustering: Boolean = true
@@ -152,10 +153,11 @@ data class AircraftFilter(
             if (groundOnly) 1 else null,
             if (minAltitudeM != null || maxAltitudeM != null) 1 else null,
             if (!originCountry.isNullOrBlank()) 1 else null,
+            if (category != AircraftCategory.ALL) 1 else null,
             if (queryText.isNotBlank()) 1 else null
         ).size
 
-    fun matches(aircraft: AircraftState): Boolean {
+    fun matches(aircraft: AircraftState, metadata: AircraftMetadata? = null): Boolean {
         if (airborneOnly && aircraft.onGround) return false
         if (groundOnly && !aircraft.onGround) return false
         val alt = aircraft.effectiveAltitudeM
@@ -164,21 +166,33 @@ data class AircraftFilter(
         if (!originCountry.isNullOrBlank() && !aircraft.originCountry.equals(originCountry, ignoreCase = true)) {
             return false
         }
+        if (category != AircraftCategory.ALL) {
+            val effectiveCat = metadata?.category?.takeIf { it != AircraftCategory.OTHER }
+                ?: AircraftClassifier.classify(null, null, null, aircraft.category)
+            if (effectiveCat != category) return false
+        }
         if (queryText.isNotBlank()) {
             val q = queryText.trim().lowercase()
             val matchCallsign = aircraft.callsign?.lowercase()?.contains(q) == true
             val matchIcao = aircraft.icao24.lowercase().contains(q)
             val matchCountry = aircraft.originCountry.lowercase().contains(q)
-            if (!matchCallsign && !matchIcao && !matchCountry) return false
+            val matchModel = metadata?.displayModel?.lowercase()?.contains(q) == true
+            val matchType = metadata?.icaoTypeCode?.lowercase()?.contains(q) == true
+            val matchReg = metadata?.registration?.lowercase()?.contains(q) == true
+            val matchOp = metadata?.operatorName?.lowercase()?.contains(q) == true
+            if (!matchCallsign && !matchIcao && !matchCountry && !matchModel && !matchType && !matchReg && !matchOp) {
+                return false
+            }
         }
         return true
     }
 }
 
 enum class MapLayer(val label: String, val subtitle: String) {
-    DARK_RADAR("Dark Radar", "High-contrast night aviation base"),
-    LIGHT_CANVAS("Light Canvas", "Clean Esri Light Gray minimal map"),
-    STANDARD_OSM("Standard", "OpenStreetMap street & geography"),
+    DARK_RADAR("Dark Radar", "Esri dark aviation canvas"),
+    NIGHT_OSM("Night Chart", "Detailed OpenStreetMap in night mode"),
+    LIGHT_CANVAS("Light Canvas", "Clean Esri light minimal map"),
+    STANDARD_OSM("Standard", "OpenStreetMap streets & geography"),
     TERRAIN("Terrain", "Topographic elevation contours"),
     SATELLITE("Satellite", "Esri World Imagery aerial view")
 }

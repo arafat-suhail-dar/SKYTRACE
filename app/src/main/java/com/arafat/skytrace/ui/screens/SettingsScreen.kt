@@ -469,6 +469,8 @@ fun SettingsScreen(viewModel: MainViewModel) {
                     "Version ${BuildConfig.VERSION_NAME} (com.arafat.skytrace)\n\n" +
                         "Data Sources & Attribution:\n" +
                         "• Live aircraft positions: OpenSky Network (opensky-network.org)\n" +
+                        "• Aircraft models & routes: ADSBdb & HexDB\n" +
+                        "• Aircraft photographs: Planespotters.net\n" +
                         "• Airports & runways: OurAirports public-domain dataset\n" +
                         "• Map tiles & geocoding: Esri Canvas & World Imagery, OpenStreetMap, OpenTopoMap\n" +
                         "• Airport photos & summaries: Wikimedia / Wikipedia REST API\n\n" +

@@ -7,7 +7,8 @@ import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
 
 object NetworkModule {
-    const val USER_AGENT = "SKYTRACE-Android/1.0 (https://github.com/arafat-suhail-dar/SKYTRACE)"
+    // Contact URL required by Planespotters API and OpenStreetMap usage policies
+    const val USER_AGENT = "SKYTRACE-Android/1.1 (+https://github.com/arafat-suhail-dar/SKYTRACE)"
 
     val okHttpClient: OkHttpClient by lazy {
         val logging = HttpLoggingInterceptor().apply {
@@ -44,6 +45,33 @@ object NetworkModule {
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(OpenSkyAuthService::class.java)
+    }
+
+    val adsbDbApi: AdsbDbApiService by lazy {
+        Retrofit.Builder()
+            .baseUrl("https://api.adsbdb.com/")
+            .client(okHttpClient)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(AdsbDbApiService::class.java)
+    }
+
+    val hexDbApi: HexDbApiService by lazy {
+        Retrofit.Builder()
+            .baseUrl("https://hexdb.io/")
+            .client(okHttpClient)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(HexDbApiService::class.java)
+    }
+
+    val planespottersApi: PlanespottersApiService by lazy {
+        Retrofit.Builder()
+            .baseUrl("https://api.planespotters.net/")
+            .client(okHttpClient)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(PlanespottersApiService::class.java)
     }
 
     val wikipediaApi: WikipediaApiService by lazy {
