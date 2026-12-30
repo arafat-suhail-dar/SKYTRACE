@@ -45,6 +45,11 @@ interface PlanespottersApiService {
     suspend fun getPhotosByHex(
         @Path("icao24") icao24: String
     ): Response<PlanespottersResponse>
+
+    @GET("pub/photos/reg/{registration}")
+    suspend fun getPhotosByReg(
+        @Path("registration") registration: String
+    ): Response<PlanespottersResponse>
 }
 
 data class PlanespottersResponse(

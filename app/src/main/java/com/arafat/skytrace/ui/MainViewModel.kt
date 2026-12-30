@@ -93,7 +93,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _deviceLocation = MutableStateFlow<Location?>(null)
     val deviceLocation: StateFlow<Location?> = _deviceLocation.asStateFlow()
 
-    private val _mapLayer = MutableStateFlow(MapLayer.DARK_RADAR)
+    private val _mapLayer = MutableStateFlow(MapLayer.SATELLITE)
     val mapLayer: StateFlow<MapLayer> = _mapLayer.asStateFlow()
 
     private val _aircraftFilter = MutableStateFlow(AircraftFilter())

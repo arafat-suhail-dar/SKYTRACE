@@ -69,6 +69,26 @@ object MapTileSources {
         }
     }
 
+    /**
+     * Transparent borders, country & city labels overlaid cleanly on Esri World Imagery.
+     */
+    val ESRI_LABELS_OVERLAY: ITileSource = object : OnlineTileSourceBase(
+        "EsriBoundariesPlacesV1",
+        0,
+        16,
+        256,
+        ".png",
+        arrayOf("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/"),
+        "Labels © Esri"
+    ) {
+        override fun getTileURLString(pMapTileIndex: Long): String {
+            return baseUrl +
+                MapTileIndex.getZoom(pMapTileIndex) + "/" +
+                MapTileIndex.getY(pMapTileIndex) + "/" +
+                MapTileIndex.getX(pMapTileIndex)
+        }
+    }
+
     val OPEN_TOPO: ITileSource = XYTileSource(
         "OpenTopoMap",
         0,

@@ -356,13 +356,22 @@ fun AirportDetailScreen(
                                 MapView(ctx).apply {
                                     setUseDataConnection(true)
                                     isTilesScaledToDpi = true
-                                    setTileSource(MapTileSources.forLayer(MapLayer.DARK_RADAR))
+                                    setTileSource(MapTileSources.forLayer(MapLayer.SATELLITE))
                                     overlayManager.tilesOverlay.loadingBackgroundColor = android.graphics.Color.parseColor("#0A1628")
                                     overlayManager.tilesOverlay.loadingLineColor = android.graphics.Color.parseColor("#132642")
                                     setMultiTouchControls(true)
                                     zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
-                                    controller.setZoom(11.8)
+                                    controller.setZoom(13.2)
                                     controller.setCenter(GeoPoint(ap.latitude, ap.longitude))
+                                    overlays.add(
+                                        org.osmdroid.views.overlay.TilesOverlay(
+                                            org.osmdroid.tileprovider.MapTileProviderBasic(ctx, MapTileSources.ESRI_LABELS_OVERLAY),
+                                            ctx
+                                        ).apply {
+                                            loadingBackgroundColor = android.graphics.Color.TRANSPARENT
+                                            loadingLineColor = android.graphics.Color.TRANSPARENT
+                                        }
+                                    )
                                     overlays.add(
                                         AircraftMapOverlay(
                                             density = density,

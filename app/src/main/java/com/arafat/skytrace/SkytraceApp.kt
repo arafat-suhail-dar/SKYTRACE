@@ -35,7 +35,8 @@ class AppContainer(context: Context) {
             metadataDao = database.aircraftMetadataDao(),
             adsbDbApi = NetworkModule.adsbDbApi,
             hexDbApi = NetworkModule.hexDbApi,
-            planespottersApi = NetworkModule.planespottersApi
+            planespottersApi = NetworkModule.planespottersApi,
+            wikipediaApi = NetworkModule.wikipediaApi
         )
     val airportRepository: AirportRepository = AirportRepository(
         context = context,

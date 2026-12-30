@@ -8,6 +8,7 @@ import com.arafat.skytrace.data.model.AircraftRouteInfo
 import com.arafat.skytrace.data.remote.AdsbDbApiService
 import com.arafat.skytrace.data.remote.HexDbApiService
 import com.arafat.skytrace.data.remote.PlanespottersApiService
+import com.arafat.skytrace.data.remote.WikipediaApiService
 import com.google.gson.JsonObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -21,10 +22,12 @@ class AircraftMetadataRepository(
     private val metadataDao: AircraftMetadataDao,
     private val adsbDbApi: AdsbDbApiService,
     private val hexDbApi: HexDbApiService,
-    private val planespottersApi: PlanespottersApiService
+    private val planespottersApi: PlanespottersApiService,
+    private val wikipediaApi: WikipediaApiService
 ) {
     private val inFlightHex = ConcurrentHashMap.newKeySet<String>()
     private val attemptedMisses = ConcurrentHashMap<String, Long>()
+    private val photoMisses = ConcurrentHashMap<String, Long>()
     private val routeCache = ConcurrentHashMap<String, AircraftRouteInfo>()
     private val batchSemaphore = Semaphore(3)
 
@@ -38,8 +41,10 @@ class AircraftMetadataRepository(
 
     /**
      * Fetches genuine airframe details (manufacturer, model like Airbus A320 / Boeing 777F,
-     * registration, operator/airline, category) and real aircraft photo from public aviation APIs.
-     * Results are persisted locally in Room to avoid repeat requests.
+     * registration, operator/airline, category) and real aircraft photo:
+     *  1. Planespotters.net by ICAO24 hex (exact airframe photo)
+     *  2. Planespotters.net by registration (exact airframe photo)
+     *  3. Wikipedia REST API by aircraft model (clearly labeled representative photo)
      */
     suspend fun fetchMetadata(
         icao24: String,
@@ -53,25 +58,36 @@ class AircraftMetadataRepository(
         val cached = metadataDao.getByIcao24(hex)?.toDomain()
         val now = System.currentTimeMillis()
         val isFresh = cached != null && (now - cached.fetchedAtMs) < 7L * 24 * 60 * 60 * 1000L
+
         if (!forceRefresh && isFresh) {
-            if (includePhoto && cached!!.photoUrl.isNullOrBlank() && cached.isKnownAirframe) {
-                val photo = fetchPhoto(hex)
-                if (photo != null) {
-                    val updated = cached.copy(
-                        photoUrl = photo.first,
-                        photoThumbUrl = photo.second,
-                        photoCredit = photo.third,
-                        photoPageUrl = photo.fourth
-                    )
-                    metadataDao.upsert(AircraftMetadataEntity.fromDomain(updated))
-                    return@withContext updated
-                }
+            val needsPhoto = includePhoto && cached!!.photoUrl.isNullOrBlank() &&
+                ((photoMisses[hex] ?: 0L) < now - 10 * 60 * 1000L)
+            if (!needsPhoto) {
+                return@withContext cached
             }
-            return@withContext cached
+            val photo = fetchBestPhoto(
+                hex = hex,
+                registration = cached.registration,
+                icaoTypeCode = cached.icaoTypeCode,
+                model = cached.displayModel
+            )
+            if (photo != null) {
+                val updated = cached.copy(
+                    photoUrl = photo.first,
+                    photoThumbUrl = photo.second,
+                    photoCredit = photo.third,
+                    photoPageUrl = photo.fourth
+                )
+                metadataDao.upsert(AircraftMetadataEntity.fromDomain(updated))
+                return@withContext updated
+            } else {
+                photoMisses[hex] = now
+                return@withContext cached
+            }
         }
 
         val lastMiss = attemptedMisses[hex]
-        if (!forceRefresh && lastMiss != null && (now - lastMiss) < 15 * 60 * 1000L) {
+        if (!forceRefresh && lastMiss != null && (now - lastMiss) < 10 * 60 * 1000L && !includePhoto) {
             return@withContext cached
         }
 
@@ -132,14 +148,29 @@ class AircraftMetadataRepository(
                     }
                 }
 
-                // 3. Real aircraft photograph from Planespotters.net
+                val displayModel = when {
+                    !manufacturer.isNullOrBlank() && !model.isNullOrBlank() ->
+                        if (model!!.startsWith(manufacturer!!, true)) model else "$manufacturer $model"
+                    !model.isNullOrBlank() -> model
+                    !icaoType.isNullOrBlank() -> icaoType
+                    else -> null
+                }
+
+                // 3. Best available photo (exact hex -> exact reg -> representative Wikipedia model photo)
                 if (includePhoto && photoUrl.isNullOrBlank()) {
-                    val photo = fetchPhoto(hex)
+                    val photo = fetchBestPhoto(
+                        hex = hex,
+                        registration = registration,
+                        icaoTypeCode = icaoType,
+                        model = displayModel
+                    )
                     if (photo != null) {
                         photoUrl = photo.first
                         photoThumb = photo.second
                         photoCredit = photo.third
                         photoPage = photo.fourth
+                    } else {
+                        photoMisses[hex] = now
                     }
                 }
 
@@ -222,9 +253,36 @@ class AircraftMetadataRepository(
         }
     }
 
-    private data class Quad(val first: String?, val second: String?, val third: String?, val fourth: String?)
+    private data class PhotoResult(
+        val first: String?,
+        val second: String?,
+        val third: String?,
+        val fourth: String?
+    )
 
-    private suspend fun fetchPhoto(hex: String): Quad? {
+    private suspend fun fetchBestPhoto(
+        hex: String,
+        registration: String?,
+        icaoTypeCode: String?,
+        model: String?
+    ): PhotoResult? {
+        // 1. Exact airframe photo by ICAO24 hex
+        fetchPlanespottersHex(hex)?.let { return it }
+
+        // 2. Exact airframe photo by registration
+        if (!registration.isNullOrBlank()) {
+            fetchPlanespottersReg(registration)?.let { return it }
+        }
+
+        // 3. Representative aircraft model photo from Wikipedia (clearly labeled!)
+        val wikiTitle = wikiTitleForModel(icaoTypeCode, model)
+        if (!wikiTitle.isNullOrBlank()) {
+            fetchWikiModelPhoto(wikiTitle, model ?: icaoTypeCode ?: wikiTitle)?.let { return it }
+        }
+        return null
+    }
+
+    private suspend fun fetchPlanespottersHex(hex: String): PhotoResult? {
         return try {
             val res = planespottersApi.getPhotosByHex(hex)
             if (!res.isSuccessful) return null
@@ -232,9 +290,76 @@ class AircraftMetadataRepository(
             val large = first.thumbnailLarge?.src
             val small = first.thumbnail?.src
             if (large.isNullOrBlank() && small.isNullOrBlank()) return null
-            Quad(large ?: small, small ?: large, first.photographer, first.link)
+            PhotoResult(large ?: small, small ?: large, first.photographer, first.link)
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private suspend fun fetchPlanespottersReg(reg: String): PhotoResult? {
+        return try {
+            val res = planespottersApi.getPhotosByReg(reg.trim().uppercase())
+            if (!res.isSuccessful) return null
+            val first = res.body()?.photos?.firstOrNull() ?: return null
+            val large = first.thumbnailLarge?.src
+            val small = first.thumbnail?.src
+            if (large.isNullOrBlank() && small.isNullOrBlank()) return null
+            PhotoResult(large ?: small, small ?: large, first.photographer, first.link)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private suspend fun fetchWikiModelPhoto(title: String, label: String): PhotoResult? {
+        return try {
+            val res = wikipediaApi.getPageSummary(title)
+            if (!res.isSuccessful) return null
+            val body = res.body() ?: return null
+            val img = body.originalImage?.source ?: body.thumbnail?.source ?: return null
+            val thumb = body.thumbnail?.source ?: img
+            PhotoResult(
+                img,
+                thumb,
+                "Representative $label · Wikipedia",
+                "https://en.wikipedia.org/wiki/$title"
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun wikiTitleForModel(icaoTypeCode: String?, model: String?): String? {
+        val code = icaoTypeCode?.trim()?.uppercase().orEmpty()
+        val m = model?.trim()?.uppercase().orEmpty()
+        return when {
+            code in setOf("A20N", "A21N", "A19N") || m.contains("A320NEO") || m.contains("A321NEO") -> "Airbus_A320neo_family"
+            code in setOf("A318", "A319", "A320", "A321") || m.contains("A320") || m.contains("A321") -> "Airbus_A320_family"
+            code in setOf("A332", "A333", "A338", "A339") || m.contains("A330") -> "Airbus_A330"
+            code in setOf("A342", "A343", "A345", "A346") || m.contains("A340") -> "Airbus_A340"
+            code in setOf("A359", "A35K") || m.contains("A350") -> "Airbus_A350"
+            code == "A388" || m.contains("A380") -> "Airbus_A380"
+            code in setOf("BCS1", "BCS3") || m.contains("A220") -> "Airbus_A220"
+            code in setOf("B37M", "B38M", "B39M", "B3XM") || m.contains("737 MAX") -> "Boeing_737_MAX"
+            code.startsWith("B73") || m.contains("737") -> "Boeing_737"
+            code.startsWith("B74") || m.contains("747") -> "Boeing_747"
+            code.startsWith("B75") || m.contains("757") -> "Boeing_757"
+            code.startsWith("B76") || m.contains("767") -> "Boeing_767"
+            code.startsWith("B77") || m.contains("777") -> "Boeing_777"
+            code.startsWith("B78") || m.contains("787") -> "Boeing_787_Dreamliner"
+            code.startsWith("AT7") || m.contains("ATR 72") -> "ATR_72"
+            code.startsWith("AT4") || m.contains("ATR 42") -> "ATR_42"
+            code == "DH8D" || m.contains("Q400") || m.contains("DASH 8") -> "De_Havilland_Canada_Dash_8"
+            code in setOf("E170", "E175", "E190", "E195", "E290", "E295", "E75L") -> "Embraer_E-Jet_family"
+            code.startsWith("CRJ") -> "Bombardier_CRJ"
+            code in setOf("GLF5", "GLF6", "G650") -> "Gulfstream_G650"
+            code in setOf("GLEX", "GL5T", "GL7T") -> "Bombardier_Global_Express"
+            code == "C172" || m.contains("172") -> "Cessna_172"
+            code == "PC12" -> "Pilatus_PC-12"
+            code == "C208" -> "Cessna_208_Caravan"
+            code in setOf("H145", "EC45") -> "Eurocopter_EC145"
+            code == "A139" || code == "AW139" -> "AgustaWestland_AW139"
+            code == "R44" -> "Robinson_R44"
+            else -> null
         }
     }
 

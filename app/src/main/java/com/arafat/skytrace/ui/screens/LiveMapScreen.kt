@@ -192,10 +192,21 @@ fun LiveMapScreen(
         }
     }
 
+    var isFetchingPhoto by remember { mutableStateOf(false) }
+    var fullScreenPhotoUrl by remember { mutableStateOf<String?>(null) }
+
     // Fetch real aircraft model, registration, photo, and flight route when user selects an aircraft
     LaunchedEffect(selectedAircraft?.icao24) {
         val ac = selectedAircraft ?: return@LaunchedEffect
-        viewModel.enrichAircraft(ac, includePhoto = true)
+        isFetchingPhoto = true
+        launch {
+            viewModel.container.aircraftMetadataRepository.fetchMetadata(
+                icao24 = ac.icao24,
+                openSkyCategory = ac.category,
+                includePhoto = true
+            )
+            isFetchingPhoto = false
+        }
         selectedRoute = viewModel.fetchRoute(ac.callsign)
     }
 
@@ -253,6 +264,17 @@ fun LiveMapScreen(
         viewModel.clearMapFocusTarget()
     }
 
+    // Transparent borders & place labels overlaid cleanly on Satellite imagery
+    val satLabelsOverlay = remember {
+        org.osmdroid.views.overlay.TilesOverlay(
+            org.osmdroid.tileprovider.MapTileProviderBasic(context, MapTileSources.ESRI_LABELS_OVERLAY),
+            context
+        ).apply {
+            loadingBackgroundColor = AndroidColor.TRANSPARENT
+            loadingLineColor = AndroidColor.TRANSPARENT
+        }
+    }
+
     // Switch tile source ONLY when mapLayer genuinely changes — prevents wiping active tile downloads!
     LaunchedEffect(mapLayer, mapViewRef) {
         val map = mapViewRef ?: return@LaunchedEffect
@@ -271,6 +293,13 @@ fun LiveMapScreen(
             AndroidColor.parseColor("#132642")
         } else {
             AndroidColor.parseColor("#D8E1EC")
+        }
+        val hasLabels = map.overlays.contains(satLabelsOverlay)
+        if (mapLayer == MapLayer.SATELLITE && !hasLabels) {
+            val idx = map.overlays.indexOf(aircraftOverlay).coerceAtLeast(0)
+            map.overlays.add(idx, satLabelsOverlay)
+        } else if (mapLayer != MapLayer.SATELLITE && hasLabels) {
+            map.overlays.remove(satLabelsOverlay)
         }
         map.invalidate()
     }
@@ -317,6 +346,9 @@ fun LiveMapScreen(
                     controller.setZoom(if (deviceLoc != null) 6.5 else 4.6)
                     controller.setCenter(GeoPoint(initLat, initLon))
 
+                    if (mapLayer == MapLayer.SATELLITE) {
+                        overlays.add(satLabelsOverlay)
+                    }
                     aircraftOverlay.aircraft = filteredAircraft
                     aircraftOverlay.metadataMap = metadataMap
                     aircraftOverlay.isDarkBase = isDarkLayer
@@ -708,85 +740,180 @@ fun LiveMapScreen(
                     .padding(horizontal = 18.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Header with photo thumbnail + identity
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                // Full-width Hero Photo of the clicked aircraft
+                val heroImg = meta?.photoUrl ?: meta?.photoThumbUrl
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(184.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Brush.linearGradient(listOf(DeepNavy, NavyPrimary)))
+                        .clickable(enabled = !heroImg.isNullOrBlank()) {
+                            fullScreenPhotoUrl = heroImg
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
+                    if (heroImg.isNullOrBlank()) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (isFetchingPhoto) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(26.dp),
+                                    strokeWidth = 2.5.dp,
+                                    color = SkyBlueLight
+                                )
+                                Text(
+                                    text = "Fetching aircraft photo...",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PureWhite.copy(alpha = 0.72f)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.AirplanemodeActive,
+                                    contentDescription = null,
+                                    tint = SkyBlueLight.copy(alpha = 0.45f),
+                                    modifier = Modifier.size(48.dp).rotate(45f)
+                                )
+                                Text(
+                                    text = "No photo available for ${ac.icao24.uppercase()}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PureWhite.copy(alpha = 0.65f)
+                                )
+                            }
+                        }
+                    } else {
+                        AsyncImage(
+                            model = heroImg,
+                            contentDescription = meta?.displayModel ?: ac.displayCallsign,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+
+                    // Bottom gradient scrim for crisp overlays
                     Box(
                         modifier = Modifier
-                            .size(width = 96.dp, height = 66.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .fillMaxSize()
                             .background(
-                                Brush.linearGradient(listOf(DeepNavy, NavyPrimary))
-                            ),
-                        contentAlignment = Alignment.Center
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.Transparent,
+                                        Color.Transparent,
+                                        DeepNavy.copy(alpha = 0.85f)
+                                    )
+                                )
+                            )
+                    )
+
+                    // Top-left status & category pills
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AirplanemodeActive,
-                            contentDescription = null,
-                            tint = SkyBlueLight.copy(alpha = 0.45f),
-                            modifier = Modifier.size(28.dp).rotate(45f)
-                        )
-                        val img = meta?.photoThumbUrl ?: meta?.photoUrl
-                        if (!img.isNullOrBlank()) {
-                            AsyncImage(
-                                model = img,
-                                contentDescription = meta?.displayModel ?: ac.displayCallsign,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
+                        Surface(
+                            color = if (ac.onGround) DelayedAmber.copy(alpha = 0.92f) else LiveEmerald.copy(alpha = 0.92f),
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Text(
+                                text = if (ac.onGround) "ON GROUND" else "AIRBORNE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = DeepNavy,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                        if (effectiveCat != AircraftCategory.OTHER) {
+                            Surface(
+                                color = DeepNavy.copy(alpha = 0.82f),
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, SkyBlueLight.copy(alpha = 0.45f))
+                            ) {
+                                Text(
+                                    text = effectiveCat.shortLabel.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = SkyBlueLight,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Bottom-right photo credit badge
+                    if (!meta?.photoCredit.isNullOrBlank()) {
+                        Surface(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(10.dp),
+                            color = DeepNavy.copy(alpha = 0.72f),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = if (meta!!.photoCredit!!.contains("Wikipedia", true)) {
+                                    meta.photoCredit!!
+                                } else {
+                                    "© ${meta.photoCredit}"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PureWhite.copy(alpha = 0.88f),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = ac.displayCallsign,
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            Surface(
-                                color = if (ac.onGround) DelayedAmber.copy(alpha = 0.16f) else LiveEmerald.copy(alpha = 0.16f),
-                                shape = RoundedCornerShape(6.dp)
-                            ) {
-                                Text(
-                                    text = if (ac.onGround) "GND" else "LIVE",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (ac.onGround) DelayedAmber else LiveEmerald,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
+                    // Bottom-left callsign & model overlay
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 12.dp, bottom = 10.dp, end = 120.dp)
+                    ) {
+                        Text(
+                            text = ac.displayCallsign,
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = PureWhite,
+                            fontWeight = FontWeight.ExtraBold
+                        )
                         Text(
                             text = meta?.displayModel
-                                ?: if (effectiveCat != AircraftCategory.OTHER) effectiveCat.label else "Fetching airframe...",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = SkyBlue,
+                                ?: if (isFetchingPhoto) "Identifying airframe..."
+                                else if (effectiveCat != AircraftCategory.OTHER) effectiveCat.label
+                                else ac.originCountry,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = SkyBlueLight,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        val subline = listOfNotNull(
-                            meta?.operatorName ?: route?.airlineName,
-                            meta?.registration,
-                            ac.icao24.uppercase()
-                        ).joinToString(" · ")
-                        Text(
-                            text = subline,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
+                }
 
+                // Identity & Favourite row below photo
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    val subline = listOfNotNull(
+                        meta?.operatorName ?: route?.airlineName,
+                        meta?.registration,
+                        meta?.icaoTypeCode,
+                        ac.icao24.uppercase()
+                    ).joinToString(" · ")
+                    Text(
+                        text = subline,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
                     IconButton(onClick = { viewModel.toggleFavouriteAircraft(ac) }) {
                         Icon(
                             imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -1090,6 +1217,38 @@ fun LiveMapScreen(
                     Text("Apply (${filteredAircraft.size} visible)")
                 }
                 Spacer(Modifier.height(14.dp))
+            }
+        }
+    }
+
+    // Fullscreen aircraft photo viewer
+    fullScreenPhotoUrl?.let { photoUrl ->
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { fullScreenPhotoUrl = null },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.94f))
+                    .clickable { fullScreenPhotoUrl = null },
+                contentAlignment = Alignment.Center
+            ) {
+                AsyncImage(
+                    model = photoUrl,
+                    contentDescription = "Aircraft photo",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth().padding(12.dp)
+                )
+                IconButton(
+                    onClick = { fullScreenPhotoUrl = null },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 36.dp, end = 16.dp)
+                        .background(DeepNavy.copy(alpha = 0.7f), CircleShape)
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close photo", tint = PureWhite)
+                }
             }
         }
     }

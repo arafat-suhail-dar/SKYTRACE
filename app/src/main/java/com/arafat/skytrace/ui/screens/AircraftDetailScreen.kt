@@ -575,13 +575,22 @@ fun AircraftDetailScreen(
                                 MapView(ctx).apply {
                                     setUseDataConnection(true)
                                     isTilesScaledToDpi = true
-                                    setTileSource(MapTileSources.forLayer(MapLayer.DARK_RADAR))
+                                    setTileSource(MapTileSources.forLayer(MapLayer.SATELLITE))
                                     overlayManager.tilesOverlay.loadingBackgroundColor = AndroidColor.parseColor("#0A1628")
                                     overlayManager.tilesOverlay.loadingLineColor = AndroidColor.parseColor("#132642")
                                     setMultiTouchControls(true)
                                     zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
-                                    controller.setZoom(if (route?.hasCoordinates == true) 4.6 else 7.2)
+                                    controller.setZoom(if (route?.hasCoordinates == true) 4.6 else 7.4)
                                     controller.setCenter(GeoPoint(ac.latitude!!, ac.longitude!!))
+                                    overlays.add(
+                                        org.osmdroid.views.overlay.TilesOverlay(
+                                            org.osmdroid.tileprovider.MapTileProviderBasic(ctx, MapTileSources.ESRI_LABELS_OVERLAY),
+                                            ctx
+                                        ).apply {
+                                            loadingBackgroundColor = AndroidColor.TRANSPARENT
+                                            loadingLineColor = AndroidColor.TRANSPARENT
+                                        }
+                                    )
                                     val currentTrack = trackPoints
                                     val currentRoute = route
                                     val overlay = AircraftMapOverlay(
